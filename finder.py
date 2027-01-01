@@ -142,6 +142,12 @@ def apworlds():
     return found
 
 
+def loose_apworlds(places=None, seconds=8):
+    """Worlds that lie around, as in Downloads. They are programs, so the player is asked before they are used."""
+    own = os.path.normcase(HERE) + os.sep
+    return [e.path for e in walk(places or usual_places(), 4, time.time() + seconds) if e.name.lower().endswith(".apworld") and not os.path.normcase(e.path).startswith(own)]
+
+
 def settings_of(bizhawk):
     try:
         with open(os.path.join(bizhawk, "config.ini"), encoding="utf-8-sig") as f:

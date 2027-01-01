@@ -2,9 +2,9 @@
 
     py -3.13 package.py [folder]        default: dist
 
-Run make_ap.py first. Writes Game Switcher/, a zip of it and the guide: the program, its copy of
-Archipelago with the worlds in ap/custom_worlds, and a Python with only the packages these use. No
-games, no BIOS, no BizHawk, and nothing of this computer's settings.
+Run make_ap.py first, in a fresh clone. Writes Game Switcher/, a zip of it and the guide: the program, its
+copy of Archipelago, and a Python with the packages these and Archipelago's games use. No games or worlds, no
+BIOS, no BizHawk, and nothing of this computer's settings.
 """
 import base64
 import json
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from multiworld import NOT_INCLUDED
+from make_ap import ENGINE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(HERE, "dist")
@@ -24,7 +24,7 @@ FILES = ["setup_window.py", "switcher.py", "multiworld.py", "ap_run.py", "playin
 # What the jobs of ap_run.py and the clients import, asked of Python itself. Archipelago imports some things only
 # when they are needed, so every import written in its files counts, not only those that happen now.
 USED = """
-import ast, glob, json, os, sys, zipfile
+import ast, glob, json, os, sys
 sys.path.insert(0, os.getcwd())
 sys.argv = ["ap_run.py", "describe"]
 __file__ = %r
@@ -33,10 +33,8 @@ import CommonClient, Generate, Main, MultiServer, Patch, SNIClient, worlds._bizh
 sources = [open(path, encoding="utf-8-sig").read() for name in (
     "CommonClient MultiServer Generate Main Patch SNIClient Utils NetUtils Options BaseClasses Fill settings worlds/**/*"
     ).split() for path in glob.glob(name + ".py", recursive=True) if "test" not in path.replace("\\\\", "/").split("/")]
-for package in glob.glob("custom_worlds/*.apworld"):
-    with zipfile.ZipFile(package) as z:
-        sources += [z.read(name).decode("utf-8-sig") for name in z.namelist() if name.endswith(".py") and "/test" not in name]
-names = set()
+with open("imports.json") as f:
+    names = set(json.load(f))
 for source in sources:
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -100,9 +98,10 @@ def guide(path):
 
 
 def main():
-    there = [name for name in NOT_INCLUDED.values() if os.path.isdir(os.path.join(HERE, "ap", "worlds", name))]
-    if there:
-        raise SystemExit("ap/ has worlds that may not be in the download: %s. Build it from a fresh clone." % ", ".join(there))
+    games = {name for name in os.listdir(os.path.join(HERE, "ap", "worlds")) if os.path.isdir(os.path.join(HERE, "ap", "worlds", name))} - ENGINE - {"__pycache__"}
+    games |= set(os.listdir(os.path.join(HERE, "ap", "custom_worlds")))
+    if games:
+        raise SystemExit("no games belong in the download, and ap/ has: %s. Build it from a fresh clone." % ", ".join(sorted(games)))
     done = subprocess.run([sys.executable, "-c", USED % os.path.join(HERE, "ap_run.py")], cwd=os.path.join(HERE, "ap"), stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=120, env=dict(os.environ, SKIP_REQUIREMENTS_UPDATE="1", PYTHONDONTWRITEBYTECODE="1"))
     used = [line for line in done.stdout.splitlines() if line.startswith("USED ")]

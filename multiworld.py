@@ -25,9 +25,16 @@ AP = os.path.join(HERE, "ap")
 SETTINGS, MULTIWORLDS = os.path.join(HERE, "settings.json"), os.path.join(HERE, "Multiworlds")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 ARCHIPELAGO = "18c3b19cfa513717f3fc4e1583e5e2bc75e3c670"      # the commit ap/ is made from
-# Worlds of Archipelago whose licences do not allow every use, so they are not part of the download. Who wants to
-# play one gets it from Archipelago itself, at the same commit.
-NOT_INCLUDED = {"Super Mario World": "smw", "Castlevania 64": "cv64", "Castlevania - Circle of the Moon": "cvcotm", "Lufia II Ancient Cave": "lufia2ac"}
+# The games that are part of Archipelago and can be played here, and where they are in it. None of them comes with this
+# program: the ones the player picks are downloaded from Archipelago itself, at the same commit.
+ALTTP, SM = ["worlds/alttp", "data/basepatch.bsdiff4", "data/default.apsprite", "data/tiles"], ["worlds/sm"]
+OWN_GAMES = {
+    "A Link to the Past": ALTTP, "Castlevania - Circle of the Moon": ["worlds/cvcotm"], "Castlevania 64": ["worlds/cv64"], "EarthBound": ["worlds/earthbound"],
+    "Kirby's Dream Land 3": ["worlds/kdl3"], "Lufia II Ancient Cave": ["worlds/lufia2ac"], "Mario & Luigi Superstar Saga": ["worlds/mlss"],
+    "Mega Man 2": ["worlds/mm2"], "Mega Man 3": ["worlds/mm3", "worlds/mm2"], "Pokemon Emerald": ["worlds/pokemon_emerald"],
+    "Pokemon Red and Blue": ["worlds/pokemon_rb"], "SMZ3": ["worlds/smz3", *SM, *ALTTP], "Super Mario Land 2": ["worlds/marioland2"],
+    "Super Mario World": ["worlds/smw"], "Super Metroid": SM, "Yoshi's Island": ["worlds/yoshisisland"], "Yu-Gi-Oh! 2006": ["worlds/yugioh06"],
+}
 
 
 class Problem(Exception):
@@ -280,18 +287,23 @@ def source(commit=ARCHIPELAGO):
 
 
 def obtainable():
-    """Games that can be downloaded from Archipelago and have not been."""
-    return [game for game, folder in NOT_INCLUDED.items() if not os.path.isdir(os.path.join(AP, "worlds", folder))]
+    """Archipelago's own games that are not here yet."""
+    here = worlds()["games"]
+    return [game for game in OWN_GAMES if game not in here]
 
 
 def obtain(games):
-    """Downloads the worlds of these games from Archipelago."""
+    """Downloads these games' worlds from Archipelago."""
     with source() as z, tempfile.TemporaryDirectory(dir=HERE) as work:
-        top = z.namelist()[0].split("/")[0]
-        for game in games:
-            inside = "%s/worlds/%s/" % (top, NOT_INCLUDED[game])
-            z.extractall(work, [name for name in z.namelist() if name.startswith(inside)])
-            shutil.move(os.path.join(work, *inside.strip("/").split("/")), os.path.join(AP, "worlds", NOT_INCLUDED[game]))
+        names = z.namelist()
+        top = names[0].split("/")[0]
+        for path in dict.fromkeys(path for game in games for path in OWN_GAMES[game]):
+            target = os.path.join(AP, *path.split("/"))
+            if os.path.exists(target):
+                continue
+            inside = "%s/%s" % (top, path)
+            z.extractall(work, [name for name in names if name == inside or name.startswith(inside + "/")])
+            shutil.move(os.path.join(work, *inside.split("/")), target)
     missing = [game for game in games if game not in worlds()["games"]]
     if missing:
         raise Problem("These were downloaded but could not be loaded: " + ", ".join(missing))
@@ -310,6 +322,16 @@ def about_world(path):
     return None, "0"
 
 
+def runnable(path):
+    """Whether an .apworld looks like one for this, without running it: it uses one of the two clients."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            code = [z.read(name) for name in z.namelist() if name.endswith(".py")]
+            return not code or any(re.search(rb"^class \w+\(.*(SNIClient|BizHawkClient)\b", text, re.M) for text in code)
+    except (OSError, ValueError, zipfile.BadZipFile):
+        return False
+
+
 def number(text):
     return [int(part) for part in re.findall(r"\d+", text)][:3]
 
@@ -320,15 +342,15 @@ def other_worlds(paths):
     here = {about_world(os.path.join(folder, f)) for f in os.listdir(folder)}
     added, everything = dict(here), worlds()
     new, newer, seen = [], [], set()
-    for path in paths:
+    for path in sorted(paths, key=lambda p: number(about_world(p)[1]), reverse=True):                # the newest of several
         game, version = about_world(path)
-        if game is None or game in seen:
+        if game is None or game in seen or not runnable(path):
             continue
         seen.add(game)
         if game in added:
             if number(version) > number(added[game]):
                 newer.append((path, game, added[game], version))
-        elif game not in everything["games"] and game not in everything["others"]:
+        elif game not in everything["games"]:
             new.append(path)
     return new, newer
 

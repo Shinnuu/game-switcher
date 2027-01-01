@@ -26,6 +26,7 @@
 *.State
 # tests
 /test-states/
+/test-worlds/
 /test-*.log
 __pycache__/
 *.pyc

@@ -8,8 +8,11 @@ are not playing stay open, frozen exactly where you left them: no loading, no sa
 ## Download
 
 Get `Game-Switcher.zip` from the [releases](https://github.com/Shinnuu/game-switcher/releases), and follow the
-**[setup guide](SETUP.md)**, which is also in the zip as a PDF. You need Windows, BizHawk 2.10 and your own
-copies of the games. Archipelago itself does not have to be installed.
+**[setup guide](SETUP.md)**, which is also in the zip as a PDF.
+
+**It is only the tool.** No games, game worlds, emulator or BIOS come with it. You need Windows, BizHawk 2.10, the
+Archipelago worlds (`.apworld`) of the games you want to play, and your own copies of those games. Archipelago
+itself does not have to be installed.
 
 ## What it does
 
@@ -18,24 +21,21 @@ copies of the games. Archipelago itself does not have to be installed.
 - **Switches at the press of a key:** F11, Ctrl+1 and so on, a click of the right stick, or the mouse.
 - **Freezes the rest.** Items wait for you, and DeathLinks are ignored while a game is frozen.
 - **One window for all games,** in the style of Archipelago's client: items, hints, chat and progress.
-- **Finds** BizHawk, your games and the worlds you added to Archipelago by itself.
+- **Finds** BizHawk, your Archipelago worlds and your games by itself.
 
 ![Making a multiworld](guide/setup.png)
 
 ## Games
 
-Any Archipelago world works that has a patch file and uses Archipelago's generic BizHawk client or its SNES
-client. 19 are included:
+It is not made for particular games. Any Archipelago world can be added that has a patch file and uses Archipelago's
+generic BizHawk client or its SNES client:
 
-A Link to the Past, EarthBound, Kirby's Dream Land 3, Mario & Luigi: Superstar Saga, Mega Man 2 and 3, Mega Man X
-to X6, Pokémon Emerald, Pokémon Red and Blue, SMZ3, Super Mario Land 2, Super Metroid, Yoshi's Island, Yu-Gi-Oh!
-2006.
+- from an `.apworld` file you have,
+- from your Archipelago installation, where **Set up automatically** finds them,
+- or, for the games that are part of Archipelago itself, by ticking them in **Choose games...**. They are then
+  downloaded from Archipelago.
 
-Four more are downloaded from Archipelago when you tick them under **Choose games...**: Castlevania: Circle of the
-Moon, Castlevania 64, Lufia II Ancient Cave and Super Mario World.
-
-Tested so far: **Mega Man 2 and 3, and Mega Man X2 to X6.** Reports about the others are welcome. You can add
-more with **Choose games... > Add a game (.apworld)**.
+Tested so far with the worlds of Mega Man 2, 3, X2, X3, X4, X5 and X6. Reports about others are welcome.
 
 ## Not supported
 
@@ -48,7 +48,7 @@ more with **Choose games... > Add a game (.apworld)**.
 With Python 3.13 and the packages of Archipelago's `requirements.txt`:
 
 ```
-py -3.13 make_ap.py            downloads Archipelago and the worlds into ap/
+py -3.13 make_ap.py            downloads Archipelago's engine into ap/
 py -3.13 setup_window.py       starts it
 py -3.13 package.py            builds the download in dist/
 ```

@@ -2,6 +2,8 @@
 
     py -3.13 test_places.py [Game-Switcher.zip]         default: dist/Game-Switcher.zip
 
+Needs mmx2, mmx5 and mmx6.apworld in test-worlds/, and the originals of Mega Man 2 and X2.
+
 Uses the packaged program and its own Python throughout, in a folder with accents and symbols in its name,
 and with a temporary folder like that of a player called José.
 """
@@ -75,24 +77,34 @@ def world(source, target, **changes):
             new.writestr(name, data)
 
 
-installed = os.path.join(app, "ap", "custom_worlds")
-world(os.path.join(installed, "mmx6.apworld"), os.path.join(archipelago, "custom_worlds", "mmx6.apworld"), world_version="99.0.0")
-shutil.move(os.path.join(installed, "mmx5.apworld"), os.path.join(archipelago, "custom_worlds", "mmx5.apworld"))         # so that it is new to the switcher
+worlds = os.path.join(HERE, "test-worlds")
+for name in ("mmx2", "mmx5"):
+    shutil.copy(os.path.join(worlds, name + ".apworld"), os.path.join(archipelago, "custom_worlds"))
+world(os.path.join(worlds, "mmx6.apworld"), os.path.join(archipelago, "custom_worlds", "mmx6.apworld"), world_version="99.0.0")
+downloads = os.path.join(work, "Downloads", "deeper")
+os.makedirs(downloads)
+shutil.copy(os.path.join(worlds, "mmx6.apworld"), downloads)
+world(os.path.join(worlds, "mmx6.apworld"), os.path.join(downloads, "old.apworld"), world_version="0.0.1")
 
 found = run("""
 import finder, multiworld as m
+empty = m.worlds()
+loose, _ = m.other_worlds(finder.loose_apworlds([sys.argv[1]]))
+six, why6 = m.add_worlds(loose)
 new, newer = m.other_worlds(finder.apworlds())
 games, why = m.add_worlds(new)
 known = m.load_settings(); known["bizhawk"] = finder.bizhawks()[0]
 files, sure, packed = finder.games(known["bizhawk"], [], 1)
 roms, _ = m.find_roms(sure, known, 30, sure)
 m.save_settings(known)
-print("RESULT " + json.dumps(dict(places=finder.archipelagos(), bizhawk=known["bizhawk"], games=games, why=why, newer=[n[1:] for n in newer], roms=roms, x2=known["roms"].get("Mega Man X2"))))
-""")
+print("RESULT " + json.dumps(dict(empty=[len(empty["games"]), empty["failed"]], own=len(m.obtainable()), loose=[m.about_world(p)[1] for p in loose], six=six, why6=why6, places=finder.archipelagos(), bizhawk=known["bizhawk"], games=games, why=why, newer=[n[1:] for n in newer], roms=roms, x2=known["roms"].get("Mega Man X2"))))
+""", os.path.join(work, "Downloads"))
 if check(found, "it runs in %s" % os.path.basename(place)):
+    check(found["empty"] == [0, []] and found["own"] == 17, "it comes without any games", "%d, and %d of Archipelago's to choose from" % (found["empty"][0], found["own"]))
+    check(found["loose"] == ["0.5.0"] and found["six"] == ["Mega Man X6"] and not found["why6"], "a world in Downloads is found, the newest of two", found["loose"])
     check(found["places"] == [archipelago], "Archipelago is found")
     check(os.path.normcase(found["bizhawk"]) == os.path.normcase(bizhawk), "BizHawk is found", found["bizhawk"][-20:])
-    check(found["games"] == ["Mega Man X5"] and not found["why"], "a world it did not have is added from Archipelago", found["games"])
+    check(sorted(found["games"]) == ["Mega Man X2", "Mega Man X5"] and not found["why"], "the worlds in Archipelago are added", found["games"])
     check([n[0] for n in found["newer"]] == ["Mega Man X6"], "a newer world is noticed, not taken without asking", found["newer"])
     check("Mega Man X2" in found["roms"] and "zwei" in found["x2"]["rom_file"], "a game Archipelago knows is found, whatever its name")
 
@@ -102,6 +114,7 @@ for name in ("test_games.py", "test_live.py", "test_driver.lua"):
 os.makedirs(os.path.join(app, "test-states"), exist_ok=True)
 nes = run("""
 import multiworld as m
+m.obtain(["Mega Man 2"])
 known = m.load_settings()
 print("RESULT " + json.dumps(m.find_roms([sys.argv[1]], known)[0])); m.save_settings(known)
 """, zipped)
@@ -114,15 +127,15 @@ for line in played.stdout.splitlines():
     if line.startswith("FAIL"):
         print("     ", line)
 
-# ---- the worlds that are not in the download ------------------------------------------
-four = run("""
+# ---- Archipelago's own games ------------------------------------------------------------
+own = run("""
 import multiworld as m
-before, could = m.worlds()["games"], m.obtainable()
-m.obtain(could)
-print("RESULT " + json.dumps(dict(before=len(before), could=could, after=len(m.worlds()["games"]), left=m.obtainable(), failed=m.worlds()["failed"])))
+before = list(m.worlds()["games"])
+m.obtain(m.obtainable())
+w = m.worlds()
+print("RESULT " + json.dumps(dict(before=before, after=len(w["games"]), left=m.obtainable(), failed=w["failed"])))
 """)
-check(four and not {"Super Mario World", "Castlevania 64"} - set(four["could"]) and four["after"] == four["before"] + 4 and not four["left"] and not four["failed"],
-      "the four games that are not included can be downloaded", four)
+check(own and own["after"] == 20 and not own["left"] and not own["failed"], "all 17 of Archipelago's own games can be downloaded", own)
 
 # ---- moving it --------------------------------------------------------------------
 made = run("""

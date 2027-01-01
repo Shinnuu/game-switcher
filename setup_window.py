@@ -25,6 +25,7 @@ import theme
 from multiworld import HERE, Problem, player_name, short
 
 OPTIONS = os.path.join(HERE, "options")
+LOOKING = "Looking for your games. This can take a minute ..."
 NO_BIOS = ("BizHawk has no PlayStation BIOS yet, and does not open PlayStation games without one.\n"
            "In BizHawk, open Config > Firmware and add it there.")
 QUIET_GROUPS = ("Item & Location Options",)     # the same for every game, and rarely wanted
@@ -220,23 +221,23 @@ class Picker(tk.Toplevel):
     """Which games are in the list."""
     def __init__(self, parent):
         super().__init__(parent, background=theme.BACK)
-        self.setup = parent
+        self.setup, self.new = parent, set()
         self.title("Choose games")
         self.geometry("620x700")
-        ttk.Label(self, text="These can be played here. Tick the ones you want in your list.", foreground=theme.SOFT, padding=(14, 12)).pack(anchor="w")
+        ttk.Label(self, text="Tick the games you want in your list.", foreground=theme.SOFT, padding=(14, 12)).pack(anchor="w")
         bottom = ttk.Frame(self)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
-        ttk.Button(bottom, text="Add a game (.apworld)...", command=self._add).pack(side="left")
+        ttk.Button(bottom, text="Add games (.apworld)...", command=self._add).pack(side="left")
         ttk.Button(bottom, text="Done", style="Go.TButton", command=self._done).pack(side="right")
         self.list = Scrolled(self)
         self.list.pack(fill="both", expand=True, padx=14)
-        self.ticks = {}
+        self.ticks, self.wanted = {}, {}
         self._fill()
         self.transient(parent)
         self.grab_set()
 
     def _fill(self):
-        shown = {game for game, tick in self.ticks.items() if tick.get()} if self.ticks else set(self.setup.known["shown"])
+        shown = {game for game, tick in self.ticks.items() if tick.get()} if self.ticks else set(self.setup.known["shown"]) | self.new
         for part in self.list.inside.winfo_children():
             part.destroy()
         self.list.inside.columnconfigure(0, weight=1)
@@ -246,22 +247,27 @@ class Picker(tk.Toplevel):
             ttk.Checkbutton(self.list.inside, text=short(game) if short(game) == game else "%s   (%s)" % (short(game), game), variable=self.ticks[game]).grid(row=row, column=0, sticky="w")
             have = self.setup._have(game)
             ttk.Label(self.list.inside, text="game found" if have else "", foreground=theme.TEXT["green"]).grid(row=row, column=1, sticky="e", padx=10)
-        self.wanted = {}
-        for row, game in enumerate(sorted(multiworld.obtainable()), len(self.ticks)):
-            self.wanted[game] = tk.BooleanVar()
+        if not self.ticks:
+            ttk.Label(self.list.inside, text="You have not added any games yet.").grid(row=0, column=0, sticky="w", pady=4)
+        line = len(self.ticks) + 1
+        ttk.Label(self.list.inside, text="Archipelago's own games (downloaded when you tick them)", foreground=theme.PRIMARY, font=theme.BOLD).grid(
+            row=line, column=0, columnspan=2, sticky="w", pady=(14, 4))
+        already, self.wanted = {game for game, tick in self.wanted.items() if tick.get()}, {}
+        for row, game in enumerate(sorted(multiworld.obtainable(), key=str.lower), line + 1):
+            self.wanted[game] = tk.BooleanVar(value=game in already)
             ttk.Checkbutton(self.list.inside, text=game, variable=self.wanted[game]).grid(row=row, column=0, sticky="w")
-            ttk.Label(self.list.inside, text="downloads from Archipelago", foreground=theme.SOFT).grid(row=row, column=1, sticky="e", padx=10)
 
     def _add(self):
-        path = filedialog.askopenfilename(parent=self, title="An Archipelago world", filetypes=[("Archipelago world", "*.apworld")])
-        if path:
-            self.add(path)
+        paths = filedialog.askopenfilenames(parent=self, title="Archipelago worlds", filetypes=[("Archipelago world", "*.apworld")])
+        if paths:
+            self.add(list(paths))
 
-    def add(self, path):
-        new, why = multiworld.add_worlds([path])
+    def add(self, paths):
+        new, why = multiworld.add_worlds(paths)
         if why:
             messagebox.showwarning("Game Switcher", "\n".join(why), parent=self)
         self.setup.about = multiworld.worlds()["games"]
+        self.new |= set(new)
         self._fill()
         for game in new:
             self.ticks[game].set(True)
@@ -271,14 +277,20 @@ class Picker(tk.Toplevel):
         setup.known["shown"] = sorted(game for game, tick in self.ticks.items() if tick.get())
         multiworld.save_settings(setup.known)
         self.destroy()
-        setup._show_games(multiworld.worlds())
+
+        def there(_):
+            setup.known["shown"] = sorted({*setup.known["shown"], *wanted})
+            multiworld.save_settings(setup.known)
+            setup._show_games(multiworld.worlds())
+            missing = [short(game) for game in setup.known["shown"] if not setup._have(game)]
+            if missing and messagebox.askyesno("Game Switcher", "These still need the original game:\n\n%s\n\nLook for them on this computer now?" % ", ".join(missing)):
+                setup._say(LOOKING)
+                setup._work(lambda: setup._look_for_games(), setup._looked)
         if wanted:
-            def there(_):
-                setup.known["shown"] = sorted({*setup.known["shown"], *wanted})
-                multiworld.save_settings(setup.known)
-                setup._show_games(multiworld.worlds())
             setup._say("Downloading from Archipelago ...")
             setup._work(lambda: multiworld.obtain(wanted), there)
+        else:
+            there(None)
 
 
 class Setup(tk.Tk):
@@ -286,7 +298,7 @@ class Setup(tk.Tk):
         super().__init__()
         self.title("Game Switcher")
         self.known, self.chosen, self.events, self.busy = multiworld.load_settings(), None, queue.Queue(), False
-        self.about, self.rows = {}, {}
+        self.about, self.rows, self.fresh = {}, {}, set()
         theme.apply(self)
         self.old = ttk.LabelFrame(self, text="Continue with")
         self.old.pack(fill="x", padx=14, pady=(12, 6))
@@ -330,43 +342,65 @@ class Setup(tk.Tk):
 
     # ---- finding everything ----------------------------------------------------
     def _auto(self):
-        self._say("Looking for BizHawk ...")
-        self._work(self._look, self._looked)
+        self._say("Looking for BizHawk and Archipelago worlds ...")
+        self._work(self._look, self._ask)
 
     def _say(self, text):
         self.events.put(lambda: self.status.configure(text=text))
 
     def _look(self):
-        """In the worker's thread. Returns what to tell the player, and the worlds that would replace newer ones."""
-        lines = []
+        """In the worker's thread: BizHawk and worlds."""
         if not os.path.isfile(os.path.join(self.known["bizhawk"], "EmuHawk.exe")):
             found = finder.bizhawks()
             self.known["bizhawk"] = found[0] if found else ""
-        lines.append(self._bizhawk_line())
-        self._say("Looking for Archipelago worlds ...")
         new, newer = multiworld.other_worlds(finder.apworlds())
         games, why = multiworld.add_worlds(new) if new else ([], [])
-        if games:
-            lines.append("Added from your Archipelago: " + ", ".join(sorted(map(short, games))) + ".")
-        lines += why
-        self._say("Looking for your games. This can take a minute ...")
-        files, sure, packed = finder.games(self.known["bizhawk"], [self.known["multiworlds"], os.path.join(HERE, "originals")])
-        found, _ = multiworld.find_roms(files, self.known, 40, sure)
-        lines.append("Games found: " + ", ".join(sorted(map(short, found))) + "." if found else
-                     "No games were found. Put them in one folder and press \"Find my games in a folder...\".")
-        if packed and not found:
-            lines.append("There are .7z or .rar files here. If your games are in them, unpack them first.")
-        if any("PSX" in multiworld.worlds()["games"][g]["systems"] for g in found) and self.known["bizhawk"] and not finder.has_playstation_bios(self.known["bizhawk"]):
-            lines.append(NO_BIOS)
-        return found, lines, newer
+        self.fresh = set(games)
+        loose, _ = multiworld.other_worlds(finder.loose_apworlds())
+        return [self._bizhawk_line(), *(["Added from your Archipelago: %s." % ", ".join(sorted(map(short, games)))] if games else []), *why], newer, loose
 
-    def _looked(self, result):
-        found, lines, newer = result
-        self._found(found)
+    def _ask(self, result):
+        """What to do with the worlds that were found."""
+        lines, newer, loose = result
+        take = []
         if newer and messagebox.askyesno("Game Switcher", "Your Archipelago has newer versions of these:\n\n" + "\n".join(
                 "%s: %s here, %s there" % (short(game), ours, theirs) for _, game, ours, theirs in newer) +
                 "\n\nUse the newer ones here too? Multiworlds you have already begun will use them as well."):
-            self._work(lambda: multiworld.add_worlds([path for path, *_ in newer]), lambda _: self._show_games(multiworld.worlds()))
+            take += [path for path, *_ in newer]
+        if loose and messagebox.askyesno("Game Switcher", "These Archipelago worlds are on this computer:\n\n" + "\n".join(
+                "%s   (%s)" % (short(multiworld.about_world(path)[0]), os.path.dirname(path)) for path in loose[:12]) + ("\n..." if len(loose) > 12 else "") +
+                "\n\nAdd them? Worlds are programs, so only add them if you trust where they came from."):
+            take += loose
+        self._say(LOOKING)
+        self._work(lambda: self._look_for_games(lines, take), self._looked)
+
+    def _look_for_games(self, lines=(), take=()):
+        """In the worker's thread: the worlds that were agreed to, and the original games of all there are."""
+        lines = list(lines)
+        if take:
+            games, why = multiworld.add_worlds(list(take))
+            self.fresh |= set(games)
+            lines += (["Added: %s." % ", ".join(sorted(map(short, games)))] if games else []) + why
+        known = multiworld.worlds()["games"]
+        if not known:
+            return [], lines + ["You have no Archipelago worlds yet. \"Choose games...\" has Archipelago's own, and adds the .apworld files you have."]
+        files, sure, packed = finder.games(self.known["bizhawk"], [self.known["multiworlds"], os.path.join(HERE, "originals")])
+        found, _ = multiworld.find_roms(files, self.known, 40, sure)
+        wanted = (set(self.known["shown"]) | self.fresh | set(found)) & set(known)          # not what only came along with another
+        missing = [short(game) for game in wanted if not self._have(game)]
+        if found:
+            lines.append("Games found: %s." % ", ".join(sorted(map(short, found))))
+        if missing:
+            lines.append("Not found: %s. If you have them, press \"Find my games in a folder...\"." % ", ".join(sorted(missing)))
+            if packed:
+                lines.append("There are .7z or .rar files here. If your games are in them, unpack them first.")
+        if any("PSX" in known[g]["systems"] for g in found) and self.known["bizhawk"] and not finder.has_playstation_bios(self.known["bizhawk"]):
+            lines.append(NO_BIOS)
+        return sorted(wanted), lines
+
+    def _looked(self, result):
+        games, lines = result
+        self._found(games)
         messagebox.showinfo("Game Switcher", "\n\n".join(lines))
 
     def _bizhawk_line(self):
@@ -474,7 +508,7 @@ class Setup(tk.Tk):
             self._refresh(game)
         failed = worlds["failed"]
         self._ready("These could not be loaded: " + ", ".join(failed) if failed else "Tick the games you want in this multiworld." if self.rows else
-                    "Press \"Choose games...\" for a list of all %d, or let it find the ones you have." % len(self.about))
+                    "No games yet. \"Set up automatically\" looks for yours, and \"Choose games...\" adds them.")
 
     @staticmethod
     def _order(game):
@@ -495,7 +529,8 @@ class Setup(tk.Tk):
         self.known["shown"] = sorted({*self.known["shown"], *games})
         multiworld.save_settings(self.known)
         self._show_games(multiworld.worlds())
-        self._ready("Found: " + ", ".join(sorted(map(short, games))) if games else "No game that fits was found there. It has to be the right version.")
+        have = [short(game) for game in games if self._have(game)]
+        self._ready("Found: " + ", ".join(sorted(have)) if have else "No game that fits was found. It has to be the right version.")
 
     def _find(self):
         folder = filedialog.askdirectory(title="Where are your original games?")

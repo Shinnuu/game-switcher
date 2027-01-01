@@ -20,14 +20,15 @@ every BizHawk reads that and pauses or resumes its game; the clients read it and
 
 ## Tests
 
-They use real games. Start the program once first, so that `settings.json` knows BizHawk and your originals.
+They use real games. Start the program first and add the worlds and originals they need, so that `settings.json`
+knows them. Build the download before that: `package.py` refuses an `ap/` with games in it.
 
 - `test_setup.py`: the first window's logic, hidden. Needs Mega Man 2, 3 and X2 to X6.
 - `test_games.py ["Mega Man 2" ...]`: any games, from a cold boot, minimised and muted: found, logged in, frozen,
   shown in the window, closed and picked up again.
 - `test_live.py`: DeathLinks, items and quick switching in the first stages of X2 to X6. `boot` comes first.
 - `test_windows.py`: real windows and keys. Takes over the desktop for a minute. Needs `test_live.py make`.
-- `test_places.py`: the built download in a folder with accents and symbols, moved, write-protected, and started
+- `test_places.py`: the built download, without any games at first, in a folder with accents and symbols, moved, write-protected, and started
   from inside the zip.
 
 ## Worth knowing before changing it

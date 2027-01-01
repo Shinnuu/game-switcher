@@ -1,5 +1,7 @@
 """The setup window's logic, without showing it on the desktop and without an emulator.
 
+Needs the worlds and originals of Mega Man 2, 3 and X2 to X6 in this copy.
+
     py -3.13 test_setup.py
 """
 import os
@@ -68,8 +70,10 @@ asked, told = [], []
 yes, info, look = w.messagebox.askyesno, w.messagebox.showinfo, finder.games
 w.messagebox.askyesno, w.messagebox.showinfo = lambda title, text: asked.append(text) or True, lambda title, text: told.append(text)
 nes = [mine[g]["rom_file"] for g in ("Mega Man 2", "Mega Man 3")]
-finder.games = lambda *_: (nes, [], 2)
+finder.games, finder.apworlds, finder.loose_apworlds = lambda *_: (nes, [], 2), lambda: [], lambda: []
 settings, multiworld.SETTINGS, s.known = multiworld.SETTINGS, os.path.join(work, "none yet.json"), dict(known, bizhawk="", roms={}, shown=[])
+s._show_games(multiworld.worlds())
+check("No games yet" in s.status["text"], "without games it says how to get some", s.status["text"])
 s._first(multiworld.worlds())
 wait()
 check(asked and asked[0].startswith("Welcome"), "the first start offers to look for everything")
@@ -82,7 +86,7 @@ finder.games = lambda *_: ([], [], 2)
 s.known["roms"] = {}
 s._auto()
 wait()
-check("No games were found" in told[-1] and "unpack them first" in told[-1], "finding nothing, it says what to do")
+check("Not found: Mega Man 2, Mega Man 3" in told[-1] and "unpack them first" in told[-1], "finding nothing, it says what to do")
 w.messagebox.askyesno, w.messagebox.showinfo, finder.games, multiworld.SETTINGS = yes, info, look, settings
 s.known = dict(known, shown=list(X))
 s._show_games(multiworld.worlds())
@@ -90,7 +94,9 @@ s._show_games(multiworld.worlds())
 # the list of games
 p = s._pick()
 p.withdraw()
-check(len(p.ticks) + len(p.wanted) >= 23 and sum(t.get() for t in p.ticks.values()) == 6, "every game it can play can be chosen", "%d games, and %d to download" % (len(p.ticks), len(p.wanted)))
+check(set(p.ticks) == set(multiworld.worlds()["games"]) and set(p.wanted) == set(multiworld.OWN_GAMES) - set(p.ticks) and sum(t.get() for t in p.ticks.values()) == 6,
+      "the games that are here, and Archipelago's own, can be chosen", "%d here, %d to download" % (len(p.ticks), len(p.wanted)))
+w.messagebox.askyesno = lambda *a, **k: False
 p.ticks["Mega Man 2"].set(True), p.ticks["Mega Man X"].set(False)
 p._done()
 check([w.short(g) for g in s.rows] == ["X2", "X3", "X4", "X5", "X6", "Mega Man 2"] and s.known["shown"] == sorted(s.rows), "and the list follows", [w.short(g) for g in s.rows])

@@ -1,51 +1,37 @@
-"""Builds ap/, Game Switcher's own copy of Archipelago.
+"""Builds ap/, Game Switcher's own copy of Archipelago: the engine, and no games.
 
     py -3.13 make_ap.py
 
-Takes Archipelago at a fixed commit, keeps every world that is played through its generic BizHawk client
-or its SNES client and whatever those need, except those in multiworld.NOT_INCLUDED, and adds the worlds
-in WORLDS, which are not part of it.
-Worlds that were added to an ap/ already there are kept.
+Takes Archipelago at a fixed commit and keeps what makes, serves and plays a multiworld. Every game is added
+by the player. An ap/ that is already there is replaced, but the worlds added to it are kept.
 """
 import ast
-import hashlib
+import json
 import os
-import re
 import shutil
 import tempfile
-import urllib.request
 
-from multiworld import ARCHIPELAGO, NOT_INCLUDED, source
+from multiworld import AP, OWN_GAMES, source
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-AP = os.path.join(HERE, "ap")
-WORLDS = {
-    "https://github.com/TheLX5/Archipelago/releases/download/mmx-v1.6.2/mmx.apworld":
-        "e283852d39dbf6ec7a687f872e4ce5baf7521d760b4d798fd9f08b26d90b7647",
-    "https://github.com/TheLX5/Archipelago/releases/download/mmx2-v2.0.7/mmx2.apworld":
-        "157c3e3020feb156d1628ade971bac8dd4dd8b2b636436bc6dcc47863f41b27f",
-    "https://github.com/TheLX5/Archipelago/releases/download/mmx3-v1.5.2/mmx3.apworld":
-        "76f16c88deca16e26f498541bf345aab7961b9e1a4d95e1dc178026546486bce",
-    "https://github.com/Shinnuu/Archipelago/releases/download/mmx4-v0.2.0/mmx4_ap.apworld":
-        "80e5a0f6a3d71c6615e4112dc54e082c54919c8a42dea8b5f0b156a5252c0e5b",
-    "https://github.com/Shinnuu/Archipelago/releases/download/mmx5-v0.7.6/mmx5.apworld":
-        "7a14fcb30e99d759d620d4fe3cfb9babd0cf504abca7c80091e1570cf5b5071c",
-    "https://github.com/Shinnuu/Archipelago/releases/download/mmx6-v0.5.0/mmx6.apworld":
-        "00187752e8ce733add34310c2c21486284c8d6015e09ac221f68fd402abde2d5",
-}
+FILES = ["LICENSE", "requirements.txt", "_speedups.pyx", "_speedups.pyxbld", "intset.h", *(name + ".py" for name in (
+    "BaseClasses CommonClient Fill Generate Launcher Main ModuleUpdate MultiServer NetUtils Options Patch SNIClient Utils entrance_rando settings").split())]
+LUA = ["base64.lua", "common.lua", "connector_bizhawk_generic.lua", "json.lua", "lua_5_3_compat.lua", "socket.lua", "x64", "x86"]
+ENGINE = {"_bizhawk", "generic"}                # the worlds that are no games
 
 
-def download(address):
-    with urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "game-switcher"})) as answer:
-        return answer.read()
-
-
-def sources(folder):
+def imports(folder):
+    """What the Python files below it import."""
+    found = set()
     for where, _, names in os.walk(folder):
         for name in names:
             if name.endswith(".py"):
                 with open(os.path.join(where, name), encoding="utf-8-sig") as f:
-                    yield f.read()
+                    for node in ast.walk(ast.parse(f.read())):
+                        if isinstance(node, ast.Import):
+                            found |= {alias.name.split(".")[0] for alias in node.names}
+                        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                            found.add(node.module.split(".")[0])
+    return found
 
 
 def main():
@@ -53,46 +39,40 @@ def main():
     print("downloading Archipelago ...")
     with source() as z:
         z.extractall(work)
-    new = os.path.join(work, "Archipelago-" + ARCHIPELAGO)
-    worlds = os.path.join(new, "worlds")
-    every = {name for name in os.listdir(worlds) if os.path.isdir(os.path.join(worlds, name))}
-    code = {name: list(sources(os.path.join(worlds, name))) for name in every}
-    keep = {name for name in every if any(re.search(r"^class \w+\((SNIClient|BizHawkClient)\)", text, re.M) for text in code[name])} | {"_bizhawk", "generic"}
-    keep -= set(NOT_INCLUDED.values())
-    while True:                                                                 # and the worlds these import from
-        needed = {part for name in keep for text in code[name] for node in ast.walk(ast.parse(text)) if isinstance(node, (ast.Import, ast.ImportFrom))
-                  for path in ([node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names])
-                  for part in path.split(".")[1:2] if path.startswith("worlds.")} & every
-        if needed <= keep:
-            break
-        keep |= needed
-        if needed & set(NOT_INCLUDED.values()):
-            raise SystemExit("an included world needs one that is not")
-    for name in every - keep:
-        shutil.rmtree(os.path.join(worlds, name))
-    added = os.path.join(new, "custom_worlds")
-    os.makedirs(added, exist_ok=True)
-    here = os.path.join(AP, "custom_worlds")
-    for name in os.listdir(here) if os.path.isdir(here) else ():
-        if name.endswith(".apworld"):
-            shutil.copy(os.path.join(here, name), added)
-    for address, wanted in WORLDS.items():
-        name = address.rsplit("/", 1)[1]
-        if os.path.exists(os.path.join(added, name)):
-            continue
-        print("downloading", name, "...")
-        data = download(address)
-        if hashlib.sha256(data).hexdigest() != wanted:
-            raise SystemExit("%s is not the file this expects" % address)
-        with open(os.path.join(added, name), "wb") as f:
-            f.write(data)
+        whole = os.path.join(work, z.namelist()[0].split("/")[0])
+    new = os.path.join(work, "ap")
+    os.makedirs(os.path.join(new, "custom_worlds"))
+    for name in FILES:
+        shutil.copy(os.path.join(whole, name), new)
+    shutil.copytree(os.path.join(whole, "rule_builder"), os.path.join(new, "rule_builder"))
+    for name in LUA:
+        path, target = os.path.join(whole, "data", "lua", name), os.path.join(new, "data", "lua", name)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copytree(path, target) if os.path.isdir(path) else shutil.copy(path, target)
+    shutil.copy(os.path.join(whole, "data", "options.yaml"), os.path.join(new, "data"))
+    os.makedirs(os.path.join(new, "worlds"))
+    for entry in os.scandir(os.path.join(whole, "worlds")):
+        if entry.is_file():
+            shutil.copy(entry.path, os.path.join(new, "worlds"))
+        elif entry.name in ENGINE:
+            shutil.copytree(entry.path, os.path.join(new, "worlds", entry.name))
+    # The download brings its own Python, and the games that may be added need packages in it: see package.py
+    wanted = set().union(*(imports(os.path.join(whole, path)) for paths in OWN_GAMES.values() for path in paths))
+    with open(os.path.join(new, "imports.json"), "w") as f:
+        json.dump(sorted(wanted), f)
+    for kind in ("worlds", "custom_worlds"):                                    # what the player added
+        for entry in os.scandir(os.path.join(AP, kind)) if os.path.isdir(os.path.join(AP, kind)) else ():
+            target = os.path.join(new, kind, entry.name)
+            if not os.path.exists(target) and entry.name != "__pycache__" and (entry.is_dir() or entry.name.endswith(".apworld")):
+                shutil.copytree(entry.path, target) if entry.is_dir() else shutil.copy(entry.path, target)
     old = AP + ".old"
     if os.path.isdir(AP):
         os.rename(AP, old)                                                      # refused while anything uses it, and then nothing is lost
     shutil.move(new, AP)
     shutil.rmtree(old, ignore_errors=True)
     shutil.rmtree(work, ignore_errors=True)
-    print("worlds:", ", ".join(sorted(keep)), "| added:", ", ".join(sorted(os.listdir(os.path.join(AP, "custom_worlds")))))
+    print("done; games in it:", ", ".join(sorted(set(os.listdir(os.path.join(AP, "worlds"))) - ENGINE - {f for f in os.listdir(os.path.join(AP, "worlds")) if f.endswith(".py")}
+                                                 | set(os.listdir(os.path.join(AP, "custom_worlds"))))) or "none")
 
 
 if __name__ == "__main__":
