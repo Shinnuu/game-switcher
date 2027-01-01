@@ -250,7 +250,7 @@ class Picker(tk.Toplevel):
         if not self.ticks:
             ttk.Label(self.list.inside, text="You have not added any games yet.").grid(row=0, column=0, sticky="w", pady=4)
         line = len(self.ticks) + 1
-        ttk.Label(self.list.inside, text="Archipelago's own games (downloaded when you tick them)", foreground=theme.PRIMARY, font=theme.BOLD).grid(
+        ttk.Label(self.list.inside, text="Archipelago's own games (tick to download)", foreground=theme.PRIMARY, font=theme.BOLD).grid(
             row=line, column=0, columnspan=2, sticky="w", pady=(14, 4))
         already, self.wanted = {game for game, tick in self.wanted.items() if tick.get()}, {}
         for row, game in enumerate(sorted(multiworld.obtainable(), key=str.lower), line + 1):
