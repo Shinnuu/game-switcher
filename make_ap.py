@@ -3,22 +3,22 @@
     py -3.13 make_ap.py
 
 Takes Archipelago at a fixed commit, keeps every world that is played through its generic BizHawk client
-or its SNES client and whatever those need, and adds the worlds in WORLDS, which are not part of it.
+or its SNES client and whatever those need, except those in multiworld.NOT_INCLUDED, and adds the worlds
+in WORLDS, which are not part of it.
 Worlds that were added to an ap/ already there are kept.
 """
 import ast
 import hashlib
-import io
 import os
 import re
 import shutil
 import tempfile
 import urllib.request
-import zipfile
+
+from multiworld import ARCHIPELAGO, NOT_INCLUDED, source
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.path.join(HERE, "ap")
-ARCHIPELAGO = "18c3b19cfa513717f3fc4e1583e5e2bc75e3c670"
 WORLDS = {
     "https://github.com/TheLX5/Archipelago/releases/download/mmx-v1.6.2/mmx.apworld":
         "e283852d39dbf6ec7a687f872e4ce5baf7521d760b4d798fd9f08b26d90b7647",
@@ -51,13 +51,14 @@ def sources(folder):
 def main():
     work = tempfile.mkdtemp(prefix="switcher-ap-")
     print("downloading Archipelago ...")
-    with zipfile.ZipFile(io.BytesIO(download("https://github.com/ArchipelagoMW/Archipelago/archive/%s.zip" % ARCHIPELAGO))) as z:
+    with source() as z:
         z.extractall(work)
     new = os.path.join(work, "Archipelago-" + ARCHIPELAGO)
     worlds = os.path.join(new, "worlds")
     every = {name for name in os.listdir(worlds) if os.path.isdir(os.path.join(worlds, name))}
     code = {name: list(sources(os.path.join(worlds, name))) for name in every}
     keep = {name for name in every if any(re.search(r"^class \w+\((SNIClient|BizHawkClient)\)", text, re.M) for text in code[name])} | {"_bizhawk", "generic"}
+    keep -= set(NOT_INCLUDED.values())
     while True:                                                                 # and the worlds these import from
         needed = {part for name in keep for text in code[name] for node in ast.walk(ast.parse(text)) if isinstance(node, (ast.Import, ast.ImportFrom))
                   for path in ([node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names])
@@ -65,6 +66,8 @@ def main():
         if needed <= keep:
             break
         keep |= needed
+        if needed & set(NOT_INCLUDED.values()):
+            raise SystemExit("an included world needs one that is not")
     for name in every - keep:
         shutil.rmtree(os.path.join(worlds, name))
     added = os.path.join(new, "custom_worlds")

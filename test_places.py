@@ -114,6 +114,16 @@ for line in played.stdout.splitlines():
     if line.startswith("FAIL"):
         print("     ", line)
 
+# ---- the worlds that are not in the download ------------------------------------------
+four = run("""
+import multiworld as m
+before, could = m.worlds()["games"], m.obtainable()
+m.obtain(could)
+print("RESULT " + json.dumps(dict(before=len(before), could=could, after=len(m.worlds()["games"]), left=m.obtainable(), failed=m.worlds()["failed"])))
+""")
+check(four and not {"Super Mario World", "Castlevania 64"} - set(four["could"]) and four["after"] == four["before"] + 4 and not four["left"] and not four["failed"],
+      "the four games that are not included can be downloaded", four)
+
 # ---- moving it --------------------------------------------------------------------
 made = run("""
 import multiworld as m

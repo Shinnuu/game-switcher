@@ -25,11 +25,14 @@ copies of the games. Archipelago itself does not have to be installed.
 ## Games
 
 Any Archipelago world works that has a patch file and uses Archipelago's generic BizHawk client or its SNES
-client. 23 are included:
+client. 19 are included:
 
-A Link to the Past, Castlevania: Circle of the Moon, Castlevania 64, EarthBound, Kirby's Dream Land 3, Lufia II
-Ancient Cave, Mario & Luigi: Superstar Saga, Mega Man 2 and 3, Mega Man X to X6, Pokémon Emerald, Pokémon Red and
-Blue, SMZ3, Super Mario Land 2, Super Mario World, Super Metroid, Yoshi's Island, Yu-Gi-Oh! 2006.
+A Link to the Past, EarthBound, Kirby's Dream Land 3, Mario & Luigi: Superstar Saga, Mega Man 2 and 3, Mega Man X
+to X6, Pokémon Emerald, Pokémon Red and Blue, SMZ3, Super Mario Land 2, Super Metroid, Yoshi's Island, Yu-Gi-Oh!
+2006.
+
+Four more are downloaded from Archipelago when you tick them under **Choose games...**: Castlevania: Circle of the
+Moon, Castlevania 64, Lufia II Ancient Cave and Super Mario World.
 
 Tested so far: **Mega Man 2 and 3, and Mega Man X2 to X6.** Reports about the others are welcome. You can add
 more with **Choose games... > Add a game (.apworld)**.

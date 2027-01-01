@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 
+from multiworld import NOT_INCLUDED
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(HERE, "dist")
 APP = os.path.join(OUT, "Game Switcher")
@@ -98,6 +100,9 @@ def guide(path):
 
 
 def main():
+    there = [name for name in NOT_INCLUDED.values() if os.path.isdir(os.path.join(HERE, "ap", "worlds", name))]
+    if there:
+        raise SystemExit("ap/ has worlds that may not be in the download: %s. Build it from a fresh clone." % ", ".join(there))
     done = subprocess.run([sys.executable, "-c", USED % os.path.join(HERE, "ap_run.py")], cwd=os.path.join(HERE, "ap"), stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=120, env=dict(os.environ, SKIP_REQUIREMENTS_UPDATE="1", PYTHONDONTWRITEBYTECODE="1"))
     used = [line for line in done.stdout.splitlines() if line.startswith("USED ")]

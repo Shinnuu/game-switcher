@@ -3,9 +3,9 @@
 Game Switcher itself is under the MIT licence (LICENSE). The download also contains the work of others:
 
 - **[Archipelago](https://github.com/ArchipelagoMW/Archipelago)** and the worlds that come with it: MIT, see
-  `ap/LICENSE`. Worlds with a licence of their own have it in their folder in `ap/worlds`. The one of Super
-  Mario World does not allow selling it. Archipelago's logo is not included, apart from the small versions some
-  worlds draw in their games, which are licensed CC BY-NC 4.0 (Krista Corkos and Christopher Wilson).
+  `ap/LICENSE`. Worlds with a licence of their own have it in their folder in `ap/worlds`. The worlds of Super
+  Mario World, Castlevania 64, Castlevania: Circle of the Moon and Lufia II are not included, because their
+  licences do not allow every use. Game Switcher downloads them from Archipelago if you choose to.
 - **BizHawk connector script** for Archipelago (`ap/data/lua/connector_bizhawk_generic.lua`): MIT, Zunawe. Game
   Switcher changes its copy when it starts a game.
 - **Mega Man X, X2 and X3 worlds** by [lx5](https://github.com/TheLX5/Archipelago): MIT, as part of that repository.

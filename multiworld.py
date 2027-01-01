@@ -5,6 +5,7 @@ folder: the YAMLs it was made from, the seed, the patched games and session.json
 has its own name in its games' file names, because BizHawk names saves after them: a save from an
 earlier seed must not turn up in a new one.
 """
+import io
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
@@ -22,6 +24,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.path.join(HERE, "ap")
 SETTINGS, MULTIWORLDS = os.path.join(HERE, "settings.json"), os.path.join(HERE, "Multiworlds")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
+ARCHIPELAGO = "18c3b19cfa513717f3fc4e1583e5e2bc75e3c670"      # the commit ap/ is made from
+# Worlds of Archipelago whose licences do not allow every use, so they are not part of the download. Who wants to
+# play one gets it from Archipelago itself, at the same commit.
+NOT_INCLUDED = {"Super Mario World": "smw", "Castlevania 64": "cv64", "Castlevania - Circle of the Moon": "cvcotm", "Lufia II Ancient Cave": "lufia2ac"}
 
 
 class Problem(Exception):
@@ -222,8 +228,9 @@ def create(name, picks, known, say=print):
 def worlds():
     """What ap_run.py describes. Kept until the installed worlds change."""
     folder = os.path.join(AP, "custom_worlds")
+    built_in = sorted(os.listdir(os.path.join(AP, "worlds")))
     state = sorted((f, os.path.getsize(os.path.join(folder, f)), int(os.path.getmtime(os.path.join(folder, f)))) for f in os.listdir(folder))
-    state, cache = json.dumps([state, os.path.getmtime(os.path.join(HERE, "ap_run.py"))]), os.path.join(HERE, "worlds.json")
+    state, cache = json.dumps([state, built_in, os.path.getmtime(os.path.join(HERE, "ap_run.py"))]), os.path.join(HERE, "worlds.json")
     if os.path.exists(cache):
         with open(cache, encoding="utf-8") as f:
             kept = json.load(f)
@@ -260,6 +267,34 @@ def find_roms(places, known, seconds=120, sure=None):
     for game, files in answer["found"].items():
         known["roms"].setdefault(game, {}).update({name: os.path.abspath(path) for name, path in files.items()})
     return sorted(answer["found"]), answer["unfinished"]
+
+
+def source(commit=ARCHIPELAGO):
+    """Archipelago's source, as an opened zip."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://github.com/ArchipelagoMW/Archipelago/archive/%s.zip" % commit,
+                                                           headers={"User-Agent": "game-switcher"}), timeout=60) as answer:
+            return zipfile.ZipFile(io.BytesIO(answer.read()))
+    except (OSError, zipfile.BadZipFile) as error:
+        raise Problem("Archipelago could not be downloaded. Is there an internet connection?\n\n%s" % error)
+
+
+def obtainable():
+    """Games that can be downloaded from Archipelago and have not been."""
+    return [game for game, folder in NOT_INCLUDED.items() if not os.path.isdir(os.path.join(AP, "worlds", folder))]
+
+
+def obtain(games):
+    """Downloads the worlds of these games from Archipelago."""
+    with source() as z, tempfile.TemporaryDirectory(dir=HERE) as work:
+        top = z.namelist()[0].split("/")[0]
+        for game in games:
+            inside = "%s/worlds/%s/" % (top, NOT_INCLUDED[game])
+            z.extractall(work, [name for name in z.namelist() if name.startswith(inside)])
+            shutil.move(os.path.join(work, *inside.strip("/").split("/")), os.path.join(AP, "worlds", NOT_INCLUDED[game]))
+    missing = [game for game in games if game not in worlds()["games"]]
+    if missing:
+        raise Problem("These were downloaded but could not be loaded: " + ", ".join(missing))
 
 
 def about_world(path):

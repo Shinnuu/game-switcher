@@ -34,7 +34,8 @@ If something was not found:
 ![The first window](guide/setup.png)
 
 1. Tick the games you want. **Choose games...** shows everything that can be played and changes what is in
-   your list. To add another Archipelago world, use **Add a game (.apworld)...** there.
+   your list. A few games there are downloaded from Archipelago when you tick them. To add another Archipelago
+   world, use **Add a game (.apworld)...** there.
 2. Set the options if you like. **Options...** opens a form that explains every option. **Use my YAML...**
    takes a YAML you already have.
 3. Type a name and press **Create and play**. It takes up to half a minute, and then every game opens.

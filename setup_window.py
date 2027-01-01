@@ -246,6 +246,11 @@ class Picker(tk.Toplevel):
             ttk.Checkbutton(self.list.inside, text=short(game) if short(game) == game else "%s   (%s)" % (short(game), game), variable=self.ticks[game]).grid(row=row, column=0, sticky="w")
             have = self.setup._have(game)
             ttk.Label(self.list.inside, text="game found" if have else "", foreground=theme.TEXT["green"]).grid(row=row, column=1, sticky="e", padx=10)
+        self.wanted = {}
+        for row, game in enumerate(sorted(multiworld.obtainable()), len(self.ticks)):
+            self.wanted[game] = tk.BooleanVar()
+            ttk.Checkbutton(self.list.inside, text=game, variable=self.wanted[game]).grid(row=row, column=0, sticky="w")
+            ttk.Label(self.list.inside, text="downloads from Archipelago", foreground=theme.SOFT).grid(row=row, column=1, sticky="e", padx=10)
 
     def _add(self):
         path = filedialog.askopenfilename(parent=self, title="An Archipelago world", filetypes=[("Archipelago world", "*.apworld")])
@@ -262,10 +267,18 @@ class Picker(tk.Toplevel):
             self.ticks[game].set(True)
 
     def _done(self):
-        self.setup.known["shown"] = sorted(game for game, tick in self.ticks.items() if tick.get())
-        multiworld.save_settings(self.setup.known)
+        setup, wanted = self.setup, [game for game, tick in self.wanted.items() if tick.get()]
+        setup.known["shown"] = sorted(game for game, tick in self.ticks.items() if tick.get())
+        multiworld.save_settings(setup.known)
         self.destroy()
-        self.setup._show_games(multiworld.worlds())
+        setup._show_games(multiworld.worlds())
+        if wanted:
+            def there(_):
+                setup.known["shown"] = sorted({*setup.known["shown"], *wanted})
+                multiworld.save_settings(setup.known)
+                setup._show_games(multiworld.worlds())
+            setup._say("Downloading from Archipelago ...")
+            setup._work(lambda: multiworld.obtain(wanted), there)
 
 
 class Setup(tk.Tk):

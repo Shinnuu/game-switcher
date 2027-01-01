@@ -90,7 +90,7 @@ s._show_games(multiworld.worlds())
 # the list of games
 p = s._pick()
 p.withdraw()
-check(len(p.ticks) >= 23 and sum(t.get() for t in p.ticks.values()) == 6, "every game it can play can be chosen", "%d games" % len(p.ticks))
+check(len(p.ticks) + len(p.wanted) >= 23 and sum(t.get() for t in p.ticks.values()) == 6, "every game it can play can be chosen", "%d games, and %d to download" % (len(p.ticks), len(p.wanted)))
 p.ticks["Mega Man 2"].set(True), p.ticks["Mega Man X"].set(False)
 p._done()
 check([w.short(g) for g in s.rows] == ["X2", "X3", "X4", "X5", "X6", "Mega Man 2"] and s.known["shown"] == sorted(s.rows), "and the list follows", [w.short(g) for g in s.rows])
