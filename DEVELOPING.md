@@ -1,0 +1,51 @@
+# How it works
+
+Every game has its own BizHawk and its own Archipelago client, without a window. Each client is tied to its game
+by a port of its own. The switcher notes in shared memory which game is being played. The connector script in
+every BizHawk reads that and pauses or resumes its game; the clients read it and leave a frozen game alone.
+
+## Files
+
+| File | |
+|---|---|
+| `setup_window.py` | the first window: multiworlds, games, options |
+| `multiworld.py` | makes a multiworld, installs worlds, keeps the settings |
+| `ap_run.py` | the jobs done inside Archipelago, with its file pickers turned off |
+| `finder.py` | finds BizHawk, Archipelago and games on the computer |
+| `switcher.py` | the emulators, windows and keys, and the edits to Archipelago's connector script |
+| `playing.py` | the rules for frozen games, shared by the two clients |
+| `game_client.py`, `snes_client.py` | Archipelago's BizHawk client, and its SNES client without SNI |
+| `play_window.py`, `theme.py`, `fonts/` | the window while playing, and the look of both |
+| `make_ap.py`, `package.py`, `md_to_pdf.py` | build `ap/`, the download, and the guide (`SETUP.md`) |
+
+## Tests
+
+They use real games. Start the program once first, so that `settings.json` knows BizHawk and your originals.
+
+- `test_setup.py`: the first window's logic, hidden. Needs Mega Man 2, 3 and X2 to X6.
+- `test_games.py ["Mega Man 2" ...]`: any games, from a cold boot, minimised and muted: found, logged in, frozen,
+  shown in the window, closed and picked up again.
+- `test_live.py`: DeathLinks, items and quick switching in the first stages of X2 to X6. `boot` comes first.
+- `test_windows.py`: real windows and keys. Takes over the desktop for a minute. Needs `test_live.py make`.
+- `test_places.py`: the built download in a folder with accents and symbols, moved, write-protected, and started
+  from inside the zip.
+
+## Worth knowing before changing it
+
+- The stock connector stops answering while BizHawk is paused, and clients that lost their game take the first
+  one that answers. With three games that connected the wrong ones. Hence a port each.
+- The connector also gives up on a client it has not heard from for 5 seconds. The SNES client has nothing to ask
+  while frozen, so it sends a heartbeat.
+- Clients trust a reading once two in a row agree, and a game frozen halfway through a screen change would pass
+  that test. Hence no reading at all while frozen.
+- Whether a game is being played is read from shared memory, never asked of the emulator: a switch during the
+  question killed the game switched to (`test_live.py moment`).
+- A game in the background is frozen after 1500 frames, but not before its client has recognised it.
+- BizHawk names saves after the disc or ROM. Every multiworld's games carry its name, or a save from an old seed
+  would turn up in a new one.
+- BizHawk rewrites its settings as it closes. Each game gets a copy, or they would overwrite each other's.
+- BizHawk's Lua cannot open a path with letters like é. The scripts go to a folder without them
+  (`switcher.plain_folder`); the games themselves may be anywhere.
+- Archipelago opens its client window unless `--nogui` is in `sys.argv`, whatever `launch` is given.
+- Never use Python's `tempfile` to ask whether a folder is writable: on Windows it retries for hours.
+- Mega Man X2 is told of a DeathLink at once, but its patch can take several seconds to act on it, frozen or not.

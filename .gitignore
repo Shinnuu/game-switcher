@@ -1,0 +1,31 @@
+# made by make_ap.py and package.py
+/ap/
+/ap.old/
+/dist/
+# yours: settings, multiworlds, and games. Never commit these.
+/settings.json
+/settings.json.*
+/worlds.json
+/options/
+/originals/
+/Multiworlds/
+/error.txt
+*.sfc
+*.smc
+*.nes
+*.gb
+*.gbc
+*.gba
+*.n64
+*.z64
+*.bin
+*.cue
+*.iso
+*.img
+*.SaveRAM
+*.State
+# tests
+/test-states/
+/test-*.log
+__pycache__/
+*.pyc
