@@ -63,13 +63,18 @@ def own_cue(disc, part):
     return shutil.copyfile(disc, os.path.join(os.path.dirname(disc), "Switcher part %s%s" % (part, os.path.basename(disc)[len(NAME):])))
 
 
+def suited(folder):
+    switcher.suitable(QUIET, os.path.join(folder, "config.ini"))
+    return os.path.join(folder, "config.ini")
+
+
 def boot(game):
     began, folder = time.time(), tempfile.mkdtemp(prefix="switcher-boot-")
     cue = own_cue(game["disc"], "boot")
     show = subprocess.STARTUPINFO()
     show.dwFlags, show.wShowWindow = subprocess.STARTF_USESHOWWINDOW, 7
     emulator = subprocess.Popen('"%s" --config="%s" --lua="%s" "%s"' % (
-        os.path.join(switcher.BIZHAWK, "EmuHawk.exe"), shutil.copy(QUIET, os.path.join(folder, "config.ini")),
+        os.path.join(switcher.BIZHAWK, "EmuHawk.exe"), suited(folder),
         script(folder, game["label"], "boot"), cue), cwd=switcher.BIZHAWK, startupinfo=show)
     try:
         emulator.wait(100)
