@@ -17,6 +17,7 @@ import mmap
 import os
 import sys
 import time
+import traceback
 
 sys.path.insert(0, os.getcwd())                 # run from an Archipelago source folder
 port, address, channel, *flags = sys.argv[1:]
@@ -25,10 +26,25 @@ sys.argv[1:] = ["--nogui"]                      # where Archipelago looks when i
 from CommonClient import logger                                                 # noqa: E402
 from NetUtils import JSONtoTextParser, status_colors, status_names              # noqa: E402
 
-CHANNEL_SIZE = 128                              # switcher.py: the port being played, since when, and more
+CHANNEL_SIZE = 1024                             # switcher.py: the port being played, since when, and more
 shared = mmap.mmap(-1, CHANNEL_SIZE, tagname=channel, access=mmap.ACCESS_READ)
 READ_AFTER, DEATHS_AFTER = 0.5, 1.0             # seconds after a switch
 DEATHS_REACH_FROZEN = "--deaths-reach-frozen" in flags
+GAME = next((flag[7:] for flag in flags if flag.startswith("--game=")), "")     # what was made for this port
+seen_errors = set()
+
+
+def report(error):
+    """An error in a world's client. The stock client would stop for good without a word; this one goes on."""
+    text = "".join(traceback.format_exception(error))
+    if text not in seen_errors:
+        seen_errors.add(text)
+        logger.error("Something went wrong in the client, which goes on:\n" + text)
+
+
+def mine(handlers):
+    """Of a system's handlers, the one for this game. Another world might claim the same original, or stumble over it."""
+    return [handler for handler in handlers if getattr(handler, "game", "") == GAME] or list(handlers)
 
 
 def being_played(settled=READ_AFTER):

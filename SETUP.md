@@ -10,7 +10,8 @@ It is only the tool: games and emulator do not come with it. You do not need to 
 - **Windows 10 or 11.**
 - **BizHawk 2.10** ([download](https://github.com/TASEmulators/BizHawk/releases/tag/2.10)). Unpack it, open
   `EmuHawk.exe` once and close it again. If it does not open, run BizHawk's
-  [prerequisites installer](https://github.com/TASEmulators/BizHawk-Prereqs/releases) first.
+  [prerequisites installer](https://github.com/TASEmulators/BizHawk-Prereqs/releases) first. Versions 2.9 and 2.11 work
+  as well.
 - **The Archipelago world of each game**, a file ending in `.apworld`, from whoever made it. Games that are part
   of Archipelago itself do not need one: Game Switcher can download those.
 - **Your own copies of the games**, in the version their worlds ask for.
@@ -68,6 +69,8 @@ Next time, press **Play** beside its name under **Continue with**.
 
 - The other games start in the background. They run without sound until they have booted, then freeze.
 - While a game is frozen, **DeathLinks are ignored** and items wait until you come back to it.
+- If you close a game's window by accident, click the game in the Game Switcher window. It opens again and goes on from
+  its last save.
 - To stop, save in each game as usual, then close the Game Switcher window. That closes everything.
 
 ![The window while playing](guide/play.png)
@@ -81,7 +84,7 @@ They go to the game whose tab is open, or otherwise to the one you are playing.
 - **"Game Switcher is not unpacked yet":** you opened it inside the zip. Extract it first.
 - **"Windows does not let this folder be changed":** move the whole folder, for example to your Documents.
 - **A game says "connecting" for more than a minute:** close the window and press Play again. If it stays
-  that way, check that you have BizHawk 2.10.
+  that way, look at that game's own window: BizHawk may show a message there, for example about a missing BIOS.
 - **A game says "game not found":** the version is not the one its world needs. **Choose file...** tells you which.
 - **A world "could not be loaded":** the message says why, and `worlds not loaded.txt` in the Game Switcher folder has
   the details. Send that file along when you ask for help.
@@ -91,9 +94,9 @@ They go to the game whose tab is open, or otherwise to the one you are playing.
   by itself.
 - **Settings changed in these BizHawk windows are gone next time:** change them in BizHawk itself. Each game
   here starts with a copy of BizHawk's own settings.
-- **"Something went wrong":** the details are in `error.txt` in the Game Switcher folder. Send that file along
-  when you ask for help.
+- **"Something went wrong":** the details are in `error.txt` in the Game Switcher folder. For trouble while playing they
+  are in `last session.txt`. Send that file along when you ask for help.
 
 ## Updating
 
-Extract the new version over the old folder. Your multiworlds, games, options and settings stay.
+Close Game Switcher, then extract the new version over the old folder. Your multiworlds, games, options and settings stay.

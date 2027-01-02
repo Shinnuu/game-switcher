@@ -10,7 +10,7 @@ are not playing stay open, frozen exactly where you left them: no loading, no sa
 Get `Game-Switcher.zip` from the [releases](https://github.com/Shinnuu/game-switcher/releases), and follow the
 **[setup guide](SETUP.md)**, which is also in the zip as a PDF.
 
-**It is only the tool.** No games, game worlds, emulator or BIOS come with it. You need Windows, BizHawk 2.10, the
+**It is only the tool.** No games, game worlds, emulator or BIOS come with it. You need Windows, BizHawk 2.10 (2.9 and 2.11 work too), the
 Archipelago worlds (`.apworld`) of the games you want to play, and your own copies of those games. Archipelago
 itself does not have to be installed.
 

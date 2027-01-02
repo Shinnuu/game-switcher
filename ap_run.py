@@ -101,20 +101,27 @@ def describe_option(key, option):
 
 
 def describe():
-    games = {}
+    games, failed = {}, {str(name): str(reason).strip() for name, reason in failed_world_loads.items()}
     for game, world in WORLDS.items():
-        groups, seen = [], set()
-        for level in (Options.Visibility.simple_ui, Options.Visibility.complex_ui):
-            for name, options in Options.get_option_groups(world, level).items():
-                new = [describe_option(key, option) for key, option in options.items() if key not in seen]
-                seen.update(options)
-                if new:
-                    there = next((g for g in groups if g["name"] == name), None)
-                    there["options"].extend(new) if there else groups.append({"name": name, "options": new})
-        games[game] = {"client": CLIENTS[game], "groups": groups, "version": getattr(world.world_version, "as_simple_string", lambda: "")(),
-                       "roms": {name: {"what": str(kind.description or "original game"), "file": str(kind.copy_to or "")} for name, kind in originals(world).items()}}
-    return {"games": games, "failed": {str(name): str(reason).strip() for name, reason in failed_world_loads.items()},
-            "others": sorted(set(AutoWorldRegister.world_types) - set(games) - {"Archipelago"})}
+        try:
+            groups, seen = [], set()
+            for level in (Options.Visibility.simple_ui, Options.Visibility.complex_ui):
+                for name, options in Options.get_option_groups(world, level).items():
+                    new = [describe_option(key, option) for key, option in options.items() if key not in seen]
+                    seen.update(options)
+                    if new:
+                        there = next((g for g in groups if g["name"] == name), None)
+                        there["options"].extend(new) if there else groups.append({"name": name, "options": new})
+            about = {"client": CLIENTS[game], "groups": groups, "version": getattr(world.world_version, "as_simple_string", lambda: "")(),
+                     "roms": {name: {"what": str(kind.description or "original game"), "file": str(kind.copy_to or ""), "checked": bool(kind.md5s) or own_test(kind)}
+                              for name, kind in originals(world).items()}}
+            json.dumps(about)
+            games[game] = about
+        except Exception as error:                                              # one odd world must not take the others with it
+            failed[game] = "%s: %s" % (type(error).__name__, error)
+    others = {game: "its world makes no patch file, so there is no game to prepare" if game in CLIENTS else "it has a client program of its own, so it cannot be frozen here"
+              for game in AutoWorldRegister.world_types if game not in games and game not in failed and game != "Archipelago"}
+    return {"games": games, "failed": failed, "others": others}
 
 
 def checksums(stream, size):

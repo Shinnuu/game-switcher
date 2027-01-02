@@ -3,6 +3,7 @@
 "All" has everything once, each game's tab only its own client, and "Hints" the hints of all of them.
 """
 import re
+import threading
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -21,7 +22,8 @@ class PlayWindow(tk.Tk):
         t.apply(self)
         self.session, self.events, self.stop = session, events, stop
         self.title("Game Switcher - " + session.spec["name"])
-        self.geometry("1060x680")
+        many = len(session.games) > 12
+        self.geometry("%dx%d" % (min(1060, self.winfo_screenwidth() - 40), min(840 if many else 680, self.winfo_screenheight() - 110)))
         self.slots, self.hints, self.recent, self.warned = {}, {}, {}, time.time() + 60
         top = tk.Frame(self, background=t.BACK)
         top.pack(fill="x", padx=10, pady=(8, 4))
@@ -37,13 +39,13 @@ class PlayWindow(tk.Tk):
             row.columnconfigure(i % 6, weight=1, uniform="games")
             card = tk.Frame(row, background=t.LOW, cursor="hand2")
             card.grid(row=i // 6, column=i % 6, sticky="ew", padx=3, pady=3)
-            name = tk.Label(card, text=game.label, font=t.BOLD, anchor="w")
+            name = tk.Label(card, text=game.label if len(game.label) <= 15 else game.label[:13].rstrip(" -") + "...", font=t.BOLD, anchor="w")
             state, count = tk.Label(card, font=t.SMALL, anchor="w"), tk.Label(card, font=t.SMALL, anchor="e")
             bar = tk.Canvas(card, height=3, highlightthickness=0, background=t.HIGHEST)
-            name.grid(row=0, column=0, columnspan=2, sticky="ew", padx=8, pady=(5, 0))
+            name.grid(row=0, column=0, columnspan=2, sticky="ew", padx=8, pady=(1 if many else 5, 0))
             state.grid(row=1, column=0, sticky="w", padx=8)
             count.grid(row=1, column=1, sticky="e", padx=8)
-            bar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+            bar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0 if many else 4, 0))
             card.columnconfigure(1, weight=1)
             for part in (card, name, state, count):
                 part.bind("<Button-1>", lambda _, i=i: self._switch(i))
@@ -63,9 +65,12 @@ class PlayWindow(tk.Tk):
         self.scroll = ttk.Scrollbar(self.body)
         self.scroll.pack(side="right", fill="y")
         self.tabs = {}
-        for name in ["All", *(g.label for g in session.games), "Hints"]:
+        few = len(session.games) <= 7                                           # more do not fit beside each other
+        self.picked = tk.StringVar(value="One game ...")
+        for name in ["All", "Hints", *(g.label for g in session.games)]:
             button = tk.Label(tabs, text=name, font=t.FONT, padx=14, pady=5, cursor="hand2")
-            button.pack(side="left")
+            if few or name in ("All", "Hints"):
+                button.pack(side="left")
             button.bind("<Button-1>", lambda _, name=name: self.show(name))
             text = tk.Text(self.body, font=t.FONT, foreground=t.WHITE, background=t.LOG, wrap="word" if name != "Hints" else "none", state="disabled", relief="flat",
                            padx=6, pady=4, spacing3=3, selectbackground=t.CHOSEN, selectforeground=t.WHITE, highlightthickness=0, cursor="arrow")
@@ -76,6 +81,10 @@ class PlayWindow(tk.Tk):
             text.tag_configure("striped", background=t.HIGH)
             text.tag_configure("plain", background=t.LOW)
             self.tabs[name] = (button, text)
+        if not few:
+            self.picker = ttk.Combobox(tabs, textvariable=self.picked, values=[g.label for g in session.games], state="readonly", width=34, height=20)
+            self.picker.pack(side="left", padx=10, pady=3)
+            self.picker.bind("<<ComboboxSelected>>", lambda _: self.show(self.picked.get()))
         self.tabs["Hints"][1].bind("<Configure>", self._columns)
         self.show("All")
         self._hints()
@@ -85,6 +94,8 @@ class PlayWindow(tk.Tk):
     # ---- tabs ----------------------------------------------------------------
     def show(self, name):
         self.tab = name
+        if name in ("All", "Hints"):
+            self.picked.set("One game ...")
         for label, (button, text) in self.tabs.items():
             chosen = label == name
             button.configure(background=t.CHOSEN if chosen else t.LOW, foreground=t.PRIMARY if chosen else t.WHITE)
@@ -180,8 +191,13 @@ class PlayWindow(tk.Tk):
 
     # ---- the games and the command line ------------------------------------------
     def _switch(self, i):
-        if self.session.active is not None and self.session.games[i].emulator.poll() is None:
+        game = self.session.games[i]
+        if self.session.active is None:
+            return
+        if game.window and game.emulator.poll() is None:
             self.session.activate(i)
+        elif game.trouble != "opening":                                         # its window was closed, or never came
+            threading.Thread(target=self.session.reopen, args=(i,), daemon=True).start()
 
     def _target(self):
         """Commands go to the game whose tab is open, otherwise to the one being played."""
@@ -209,7 +225,8 @@ class PlayWindow(tk.Tk):
             linked = bool(game.client and game.client.linked)
             if not linked:
                 silent.append(game.label)
-            state = ("closed" if game.emulator is not None and game.emulator.poll() is not None else "starting" if self.session.active is None
+            closed = game.emulator is None or game.emulator.poll() is not None
+            state = ("starting" if self.session.active is None and not game.trouble or game.trouble == "opening" else "closed, click to open" if closed or game.trouble
                      else "connecting" if not linked else "playing" if i == self.session.active else "frozen")
             shown = (state, card["progress"], card["bar"].winfo_width())
             if shown != card["shown"]:
@@ -223,9 +240,11 @@ class PlayWindow(tk.Tk):
                 card["state"]["text"], card["count"]["text"] = state, "%d/%d" % (done, total) if total else ""
                 card["bar"].delete("all")
                 card["bar"].create_rectangle(0, 0, card["bar"].winfo_width() * done // max(1, total), 3, fill=t.TEXT["green"], width=0)
+        silent = [g.label for g in self.session.games if g.label in silent and not g.trouble and g.emulator and g.emulator.poll() is None]
         if silent and self.session.active is not None and time.time() > self.warned:
             self.warned = time.time() + 60
-            self.events.put(("switcher", "No connection to %s yet. Without it nothing is sent or received, and it is not frozen." % ", ".join(silent)))
+            self.events.put(("switcher", "No connection to %s yet. Without it nothing is sent or received. Look at its window: BizHawk may "
+                             "show a message there, for example about missing firmware." % ", ".join(silent)))
         while not self.events.empty():
             self.hear(*self.events.get())
 

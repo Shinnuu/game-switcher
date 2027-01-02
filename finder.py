@@ -13,9 +13,11 @@ import winreg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROMS = (".sfc", ".smc", ".nes", ".gb", ".gbc", ".gba", ".z64", ".n64", ".v64", ".bin", ".img", ".iso", ".zip")
+PACKED = (".7z", ".rar", ".chd", ".pbp", ".ecm")
 SKIP = {"windows", "appdata", "$recycle.bin", "system volume information", "node_modules", ".git", "programdata", "__pycache__", "windowsapps", "recovery"}
 NOT_HERE = 0x1000 | 0x400000 | 0x40000                  # offline or only in the cloud: reading it would download it
 TESTED = (2, 10)
+WORKS = ((2, 9), TESTED, (2, 11))                       # tried with NES, SNES and PlayStation games
 
 
 def known_folder(number, otherwise):
@@ -78,13 +80,15 @@ def registry(root, path, names=False):
         return []
 
 
-def version(path):
-    """(2, 10) of an EmuHawk.exe."""
+def version(path, whole=False):
+    """(2, 10) of an EmuHawk.exe, or "2.9.1" as BizHawk itself writes it."""
     size = ctypes.windll.version.GetFileVersionInfoSizeW(path, None)
     data, value, length = ctypes.create_string_buffer(size or 1), ctypes.c_void_p(), ctypes.c_uint()
     if not size or not ctypes.windll.version.GetFileVersionInfoW(path, 0, size, data) or not ctypes.windll.version.VerQueryValueW(data, "\\", ctypes.byref(value), ctypes.byref(length)):
-        return 0, 0
-    high = ctypes.cast(value, ctypes.POINTER(ctypes.c_ulong))[2]
+        return "" if whole else (0, 0)
+    high, low = ctypes.cast(value, ctypes.POINTER(ctypes.c_ulong))[2:4]
+    if whole:
+        return "%d.%d" % (high >> 16, high & 0xFFFF) + (".%d" % (low >> 16) if low >> 16 else "")
     return high >> 16, high & 0xFFFF
 
 
@@ -168,15 +172,21 @@ def settings_of(bizhawk):
         return {}
 
 
+def disc(path):
+    """The disc itself, if this is its .cue."""
+    if path.lower().endswith(".cue") and os.path.isfile(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            track = re.search(r'FILE\s+"(.+?)"', f.read(4096))
+        return os.path.join(os.path.dirname(path), track[1]) if track else path
+    return path
+
+
 def games(bizhawk, skip=(), seconds=20):
-    """(files that may be an original; those Archipelago or BizHawk named; how many .7z or .rar there are)."""
-    found, packed = {}, 0
+    """(files that may be an original; those Archipelago or BizHawk named; files of a kind that has to be unpacked first)."""
+    found, packed = {}, []
 
     def add(path):
-        if path.lower().endswith(".cue") and os.path.isfile(path):              # a disc is opened by its .cue
-            with open(path, encoding="utf-8", errors="replace") as f:
-                track = re.search(r'FILE\s+"(.+?)"', f.read(4096))
-            path = os.path.join(os.path.dirname(path), track[1]) if track else path
+        path = disc(path)
         if os.path.isfile(path) and path.lower().endswith(ROMS):
             found.setdefault(os.path.normcase(os.path.normpath(path)), os.path.normpath(path))
     around = []
@@ -200,8 +210,8 @@ def games(bizhawk, skip=(), seconds=20):
             continue
         if name.endswith(ROMS) and 16 * 1024 <= entry.stat().st_size < 900 * 2**20:
             add(entry.path)
-        elif name.endswith((".7z", ".rar")):
-            packed += 1
+        elif name.endswith(PACKED):
+            packed.append(entry.path)
     return list(found.values()), sure, packed
 
 
@@ -229,6 +239,10 @@ def likely(files, names, sure=()):
                 ranked.append((place, len(text) - longest, path, sorted({game for key, game in fitting if len(key) == longest})))
                 break
         else:
-            if os.path.getsize(path) <= 64 * 2**20 and not path.lower().endswith((".bin", ".img", ".iso")):     # those are mostly other things
-                ranked.append((3, os.path.getsize(path), path, None))
+            try:
+                size = os.path.getsize(path)
+            except OSError:                                                     # gone since it was found
+                continue
+            if size <= 64 * 2**20 and not path.lower().endswith((".bin", ".img", ".iso")):                      # those are mostly other things
+                ranked.append((3, size, path, None))
     return [[path, games] for _, _, path, games in sorted(ranked, key=lambda r: r[:3])]

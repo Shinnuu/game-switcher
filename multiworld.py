@@ -5,6 +5,7 @@ folder: the YAMLs it was made from, the seed, the patched games and session.json
 has its own name in its games' file names, because BizHawk names saves after them: a save from an
 earlier seed must not turn up in a new one.
 """
+import ctypes
 import io
 import json
 import os
@@ -20,11 +21,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import finder
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.path.join(HERE, "ap")
 SETTINGS, MULTIWORLDS, ASIDE = os.path.join(HERE, "settings.json"), os.path.join(HERE, "Multiworlds"), os.path.join(HERE, "adding-worlds")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
+job = None                          # ends_with_us()
 PYTHON = [sys.executable, "-O"]                 # as an installed Archipelago runs: without -O, outdated calls in a world are errors
 ARCHIPELAGO = "18c3b19cfa513717f3fc4e1583e5e2bc75e3c670"      # the commit ap/ is made from
 # The games that are part of Archipelago and can be played here, and where they are in it. None of them comes with this
@@ -50,7 +52,7 @@ def load_settings():
         try:
             with open(SETTINGS, encoding="utf-8") as f:
                 known.update(json.load(f))
-        except ValueError:
+        except (ValueError, TypeError):
             os.replace(SETTINGS, SETTINGS + ".broken")                          # start afresh rather than not at all
     here = lambda path: os.path.normpath(os.path.join(HERE, path)) if path else path
     known["bizhawk"], known["multiworlds"] = here(known["bizhawk"]), here(known["multiworlds"])
@@ -69,7 +71,13 @@ def save_settings(known):
     kept["yamls"] = {game: there(path) for game, path in known["yamls"].items()}
     with open(SETTINGS + ".new", "w", encoding="utf-8") as f:
         json.dump(kept, f, indent=2)
-    os.replace(SETTINGS + ".new", SETTINGS)
+    for attempt in range(20):                                                   # OneDrive and virus scanners hold a new file for a moment
+        try:
+            return os.replace(SETTINGS + ".new", SETTINGS)
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.1)
 
 
 def writable(folder=HERE):
@@ -84,10 +92,13 @@ def writable(folder=HERE):
         return False
 
 
-def archipelago(*args, seconds=300):
-    done = subprocess.run([*PYTHON, os.path.join(HERE, "ap_run.py"), *args], cwd=AP, stdin=subprocess.DEVNULL, capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", timeout=seconds, creationflags=NO_WINDOW,
-                          env=dict(os.environ, SKIP_REQUIREMENTS_UPDATE="1", PYTHONIOENCODING="utf-8"))
+def archipelago(*args, seconds=1800):
+    try:
+        done = subprocess.run([*PYTHON, os.path.join(HERE, "ap_run.py"), *args], cwd=AP, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=seconds, creationflags=NO_WINDOW,
+                              env=dict(os.environ, SKIP_REQUIREMENTS_UPDATE="1", PYTHONIOENCODING="utf-8"))
+    except subprocess.TimeoutExpired:
+        raise Problem("Archipelago was still not done after %d minutes, so it was stopped." % (seconds // 60))
     answers = [line for line in done.stdout.splitlines() if line.startswith("ANSWER ")]
     if done.returncode or not answers:
         text = done.stdout + "\n" + done.stderr
@@ -151,9 +162,11 @@ def existing(known):
     if os.path.isdir(known["multiworlds"]):
         for name in os.listdir(known["multiworlds"]):
             path = os.path.join(known["multiworlds"], name, "session.json")
-            if os.path.exists(path):
+            try:
                 with open(path, encoding="utf-8") as f:
                     found.append((os.path.getmtime(path), name, path, [g.get("label", g["slot"]) for g in json.load(f)["games"]]))
+            except (OSError, ValueError, KeyError, TypeError):                  # another folder, or damaged: the rest still opens
+                pass
     return [entry[1:] for entry in sorted(found, reverse=True)]
 
 
@@ -193,14 +206,21 @@ def create(name, picks, known, say=print):
         roms = os.path.join(work, "roms.json")
         with open(roms, "w", encoding="utf-8") as f:
             json.dump(known["roms"], f)                                         # all: some games are made from two others
-        say("Generating the multiworld ...")
-        archipelago("generate", roms, "--player_files_path", os.path.join(folder, "players"), "--outputpath", work)
+        for attempt in range(1, 4):
+            say("Generating the multiworld ..." if attempt == 1 else "Generating the multiworld, attempt %d ..." % attempt)
+            try:
+                archipelago("generate", roms, "--player_files_path", os.path.join(folder, "players"), "--outputpath", work)
+                break
+            except Problem as problem:                                          # some seeds cannot be filled; the next one may
+                if attempt == 3 or not re.search(r"fill|unreachable|unfilled|not enough|could not access|no more spots|beatable", str(problem), re.I):
+                    raise
         seeds = [f for f in os.listdir(work) if f.endswith(".zip")]
         if len(seeds) != 1:
             raise Problem("Archipelago made no multiworld.")
         with zipfile.ZipFile(os.path.join(work, seeds[0])) as z:
             z.extractall(folder)
         (host,) = [f for f in os.listdir(folder) if f.endswith(".archipelago")]
+        mark = re.sub(r"\D", "", host)[-5:]                                     # BizHawk names saves after the game's file, and a name can be used again
         patches = {}
         for file in os.listdir(folder):
             path = os.path.join(folder, file)
@@ -217,9 +237,11 @@ def create(name, picks, known, say=print):
         def patch(entry):
             game, slot, path = entry
             label = short(game) if [g for g, _ in picks].count(game) == 1 else slot
-            named = os.path.join(folder, "%s %s%s" % (name, re.sub(r'[\\/:*?"<>|]', "_", label), os.path.splitext(path)[1]))
+            named = os.path.join(folder, "%s %s (%s)%s" % (name, re.sub(r'[\\/:*?"<>|]', "_", label), mark, os.path.splitext(path)[1]))
             os.replace(path, named)
             made = archipelago("patch", roms, named)
+            if not os.path.exists(made):
+                raise Problem("Archipelago did not make the game for %s." % label)
             return {"label": label, "slot": slot, "game": game, "client": kinds[game], "disc": os.path.basename(made)}
         with ThreadPoolExecutor(4) as pool:                                     # a PlayStation disc takes 600 MB of memory
             games = list(pool.map(patch, [patches[n] for n in sorted(patches)]))
@@ -240,11 +262,13 @@ def worlds():
     built_in = sorted(os.listdir(os.path.join(AP, "worlds")))
     state = sorted((f, os.path.getsize(os.path.join(folder, f)), int(os.path.getmtime(os.path.join(folder, f)))) for f in os.listdir(folder))
     state, cache = json.dumps([state, built_in, os.path.getmtime(os.path.join(HERE, "ap_run.py"))]), os.path.join(HERE, "worlds.json")
-    if os.path.exists(cache):
+    try:
         with open(cache, encoding="utf-8") as f:
             kept = json.load(f)
         if kept["state"] == state:
             return kept["worlds"]
+    except (OSError, ValueError, KeyError, TypeError):                          # none yet, or only half written when the power went
+        pass
     found = archipelago("describe")
     with open(cache, "w", encoding="utf-8") as f:
         json.dump({"state": state, "worlds": found}, f)
@@ -255,16 +279,23 @@ def clients():
     return {game: about["client"] for game, about in worlds()["games"].items()}
 
 
+def file_names(games):
+    """{game: what the file of its original may be called}"""
+    names = {}
+    for game in games:
+        names[game] = {game, *(os.path.splitext(rom["file"])[0] for rom in worlds()["games"][game]["roms"].values())}
+        if re.fullmatch(r"X[2-9]", short(game)):
+            names[game].add("Mega Man " + short(game))
+    return names
+
+
 def find_roms(places, known, seconds=120, sure=None):
     """Looks in files and folders for every game's original, by contents. Returns (the games found, whether the time ran out).
     `sure` are the files to look at whatever they are called: those the player named, if not given."""
     files = []
     for place in places:
         files += [e.path for e in finder.walk([place], 4, time.time() + 30)] if os.path.isdir(place) else [place]
-    names = {game: {game, "Mega Man " + short(game) if re.fullmatch(r"X\d", short(game)) else game, *(os.path.splitext(r["file"])[0] for r in about["roms"].values())}
-             for game, about in worlds()["games"].items()}
-    if "Mega Man X" in names:
-        names["Mega Man X"].discard("Mega Man X1")                              # its file is called Mega Man X
+    names = file_names(worlds()["games"])
     listed = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
     with listed as f:
         json.dump(finder.likely([f for f in files if f.lower().endswith((*finder.ROMS, ".exe"))], names,
@@ -335,8 +366,8 @@ def unusable(path):
         return "%s is damaged." % name
     if not code and any(n.endswith(".pyc") for n in names):                     # how an installation packs Archipelago's own games
         return "%s belongs to an installed Archipelago and only works there. Archipelago's own games are in the list of \"Choose games...\"." % name
-    if not any(re.search(rb"^class \w+\(.*(SNIClient|BizHawkClient)\b", text, re.M) for text in code):
-        return "%s has a client program of its own, so it cannot be frozen here. This works with games on Archipelago's BizHawk or SNES client." % (about_world(path)[0] or name)
+    if not any(b"SNIClient" in text or b"BizHawkClient" in text for text in code):
+        return "%s does not work here: it has a client program of its own, so it cannot be frozen." % (about_world(path)[0] or name)
     return ""
 
 
@@ -419,10 +450,14 @@ def add_worlds(paths, say=lambda text: None):
         games = {name: about_world(os.path.join(folder, name))[0] for name in put}
         for name, game in games.items():                                        # a failure is noted by the game's name or the file's
             if {game, os.path.splitext(name)[0]} & (set(after["failed"]) - set(before["failed"])) or game and game not in after["games"]:
-                reason = after["failed"].get(game) or after["failed"].get(os.path.splitext(name)[0]) or "Archipelago does not say why."
-                why.append("%s could not be loaded: %s" % (name, reason.splitlines()[-1]))
-                with open(os.path.join(HERE, "worlds not loaded.txt"), "a", encoding="utf-8") as f:
-                    f.write("Game Switcher %s, %s\n%s\n\n" % (VERSION, name, reason))
+                if game in after["others"]:
+                    why.append("%s does not work here: %s." % (game, after["others"][game]))
+                else:
+                    reason = after["failed"].get(game) or after["failed"].get(os.path.splitext(name)[0]) or "Archipelago does not say why."
+                    why.append("%s could not be loaded: %s%s" % (name, reason.splitlines()[-1], ". Archipelago itself has no such part, so this world may be made for "
+                                                                   "another version of it" if "No module named" in reason.splitlines()[-1] else ""))
+                    with open(os.path.join(HERE, "worlds not loaded.txt"), "a", encoding="utf-8") as f:
+                        f.write("Game Switcher %s, %s\n%s\n\n" % (VERSION, name, reason))
                 undo(name)
         after = worlds()
     except BaseException:
@@ -430,6 +465,33 @@ def add_worlds(paths, say=lambda text: None):
         raise
     shutil.rmtree(ASIDE, ignore_errors=True)
     return [g for g in after["games"] if g not in before["games"] or after["games"][g]["version"] != before["games"][g]["version"]], why
+
+
+def ends_with_us(process):
+    """Windows ends this helper together with this program, even if that crashes or is ended in the Task Manager.
+    Clients left behind have no window, and would take the games of the next session."""
+    global job
+    kernel32 = ctypes.WinDLL("kernel32")
+    for function in (kernel32.CreateJobObjectW, kernel32.SetInformationJobObject, kernel32.AssignProcessToJobObject):
+        function.restype = ctypes.c_void_p
+    if job is None:
+        job = kernel32.CreateJobObjectW(None, None)
+        limits = (ctypes.c_uint64 * 18)()                                       # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        limits[2] = 0x2000                                                      # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        kernel32.SetInformationJobObject(ctypes.c_void_p(job), 9, limits, ctypes.sizeof(limits))
+    kernel32.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(process._handle)))
+
+
+def mutex(path):
+    return "GameSwitcher " + os.path.abspath(path).lower().replace("\\", "/")
+
+
+def is_open(path):
+    """Whether this multiworld is being played."""
+    handle = ctypes.windll.kernel32.OpenMutexW(0x100000, False, mutex(path))
+    if handle:
+        ctypes.windll.kernel32.CloseHandle(handle)
+    return bool(handle)
 
 
 def open_session(path):

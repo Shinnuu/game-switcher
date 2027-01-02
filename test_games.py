@@ -79,12 +79,16 @@ def main():
     drivers, frames = {}, {}
     for game in spec["games"]:
         frames[game["label"]] = os.path.join(work, game["label"] + ".frames")
-        drivers[game["label"]] = os.path.join(work, game["label"] + ".lua")
-        with open(drivers[game["label"]], "w") as f:
-            f.write('while true do emu.frameadvance(); if emu.framecount() %% 5 == 0 then local f = io.open("%s", "w"); f:write(emu.framecount()); f:close() end end\n'
-                    % frames[game["label"]].replace("\\", "/"))
+        drivers[game["label"]] = ('event.onframeend(function() if emu.framecount() %% 5 == 0 then local f = io.open("%s", "w"); f:write(emu.framecount()); f:close() end end)\n'
+                                  % frames[game["label"]].replace("\\", "/"))
     events, stop = queue.Queue(), threading.Event()
-    session = switcher.Session(spec, lambda name, said: events.put((name, said)), 43900, {"config": test_live.QUIET, "driver": drivers})
+    record = open(os.path.join(test_live.STATES, "games.log"), "w", encoding="utf-8")
+
+    def heard(name, said):
+        events.put((name, said))
+        record.write("%.1f %s %s\n" % (time.time(), name, said))
+        record.flush()
+    session = switcher.Session(spec, heard, 43900, {"config": test_live.QUIET, "also": drivers})
     window = play_window.PlayWindow(session, events, stop)
     window.attributes("-disabled", True)                                        # it cannot take the focus
     window.lower()
@@ -157,6 +161,27 @@ def main():
             window.show(tab)
             until(lambda: False, 0.3)
             picture(window, os.path.join(test_live.STATES, "play-%s.png" % tab.lower()))
+
+        # when something stops that should not
+        last, logins = session.games[-1], lambda game: sum('{"slot": ' in line for line in game.client.lines)
+        last.client.p.kill()
+        check(until(lambda: last.client.p.poll() is None and last.client.linked and logins(last), 40), "a client that stops is started again, finds its game and logs in")
+        before = [logins(g) for g in session.games]
+        session.server.type("/save")                                            # it does so by itself once a minute
+        until(lambda: False, 1)
+        session.server.p.kill()
+        check(until(lambda: session.server.p.poll() is None and session.server.seen("server listening", 0.1), 40), "so is the server")
+        check(until(lambda: all(logins(g) > b for g, b in zip(session.games, before)), 60), "and every game logs in again", [logins(g) - b for g, b in zip(session.games, before)])
+        for hwnd, title in switcher.windows_of(last.emulator.pid).items():
+            if "BizHawk" in title:
+                switcher.user32.PostMessageW(hwnd, switcher.WM_CLOSE, 0, 0)
+        check(until(lambda: last.emulator.poll() is not None, 20), "a game's window is closed")
+        until(lambda: False, 1)
+        check("closed" in window.cards[-1]["state"]["text"], "which the switcher shows", window.cards[-1]["state"]["text"])
+        os.remove(frames[last.label])
+        window._switch(len(labels) - 1)
+        check(until(lambda: session.active == len(labels) - 1 and frame(last.label) > 60, 60), "a click opens it again, and it runs", frame(last.label))
+        check(until(lambda: last.client.linked, 30), "its client is connected to it again")
     finally:
         stop.set()
         ending = []
@@ -167,7 +192,7 @@ def main():
 
         # the same multiworld again, as with "Play"
         session = switcher.Session(multiworld.open_session(os.path.join(folder, "session.json")), lambda name, said: events.put((name, said)), 43900,
-                                   {"config": test_live.QUIET, "driver": drivers})
+                                   {"config": test_live.QUIET, "also": drivers})
         window.destroy()
         window = play_window.PlayWindow(session, events, stop)
         window.attributes("-disabled", True)

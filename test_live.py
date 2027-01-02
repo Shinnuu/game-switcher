@@ -36,13 +36,16 @@ PARTS = ["deaths", "escapes", "moment", "items", "cycling", "control"]
 
 def quiet_config():
     """Your BizHawk's settings, muted, at normal speed, and otherwise as unsuitable as somebody's may be."""
-    with open(os.path.join(switcher.BIZHAWK, "config.ini"), encoding="utf-8-sig") as f:
-        config = json.load(f)
-    config["PreferredCores"]["SNES"] = "BSNESv115+"
-    config.update(SingleInstanceMode=True, RunInBackground=False, AcceptBackgroundInput=True, RAHardcoreMode=True)
+    config = {}                                                                 # a BizHawk that was never opened has none
+    if os.path.exists(os.path.join(switcher.BIZHAWK, "config.ini")):
+        with open(os.path.join(switcher.BIZHAWK, "config.ini"), encoding="utf-8-sig") as f:
+            config = json.load(f)
+        config["PreferredCores"]["SNES"] = "BSNESv115+"
+    config.update(SingleInstanceMode=True, RunInBackground=False, AcceptBackgroundInput=True, RAHardcoreMode=True, LastWrittenFrom="2.8")
     config.update(SpeedPercent=100, Unthrottled=False, SoundEnabled=False, SoundVolume=0, StartFullscreen=False, StartPaused=False)
     with open(QUIET, "w", encoding="utf-8") as f:
         json.dump(config, f)
+    shutil.copy(os.path.join(switcher.BIZHAWK, "EmuHawk.exe"), os.path.dirname(QUIET))             # whose version the settings are made to fit
 
 
 def slashes(path):

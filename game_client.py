@@ -5,7 +5,9 @@
 It works for any game that uses Archipelago's generic BizHawk client. What differs from the stock
 client is in playing.py.
 """
-from playing import OnlyWhilePlayed, address, being_played, port
+import asyncio
+
+from playing import OnlyWhilePlayed, address, being_played, mine, port, report
 
 import worlds._bizhawk as bizhawk
 from worlds._bizhawk import context
@@ -20,7 +22,17 @@ class Context(OnlyWhilePlayed, context.BizHawkClientContext):
         self.text_passthrough_categories.add(context.TextCategory.INCOMING)     # there is no client window to read it in
 
 
-find_handler = context.AutoBizHawkClientRegister.get_handler
+async def find_handler(ctx, system):
+    handlers = [h for systems, games in context.AutoBizHawkClientRegister.game_handlers.items() if system in systems for h in games.values()]
+    for handler in mine(handlers):
+        try:
+            if await handler.validate_rom(ctx):
+                return handler
+        except (bizhawk.RequestFailedError, bizhawk.NotConnectedError):
+            raise
+        except Exception as error:
+            report(error)
+    return None
 
 
 async def get_handler(ctx, system):
@@ -33,7 +45,13 @@ async def get_handler(ctx, system):
             if ctx.deliver_deaths():
                 if ctx.watcher_timeout == QUICK:
                     ctx.watcher_timeout = interval
-                await watch(ctx)
+                try:
+                    await watch(ctx)
+                except (bizhawk.RequestFailedError, bizhawk.NotConnectedError):
+                    pass                                                        # the loop around this connects again
+                except Exception as error:
+                    report(error)
+                    await asyncio.sleep(1)
             elif ctx.watcher_timeout != QUICK:
                 # Dying takes the Mega Man games 1.15 seconds. Someone who dies and switches away at once has to
                 # be seen in what is left of that on coming back, or that death is never sent.

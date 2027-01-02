@@ -82,9 +82,16 @@ class Scrolled(ttk.Frame):
         super().__init__(parent)
         self.canvas = tk.Canvas(self, highlightthickness=0, background=theme.BACK, **more)
         bar = ttk.Scrollbar(self, command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=bar.set)
-        bar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
+
+        def scrolled(first, last):                          # the bar is only there when there is something to scroll
+            bar.set(first, last)
+            if float(first) <= 0 and float(last) >= 1:
+                bar.pack_forget()
+            elif not bar.winfo_manager():
+                bar.pack(side="right", fill="y", before=self.canvas)
+        self.bar = bar
+        self.canvas.configure(yscrollcommand=scrolled)
         self.inside = ttk.Frame(self.canvas)
         item = self.canvas.create_window(0, 0, window=self.inside, anchor="nw")
         self.inside.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
@@ -311,14 +318,28 @@ class Setup(tk.Tk):
         self.known, self.chosen, self.events, self.busy = multiworld.load_settings(), None, queue.Queue(), False
         self.about, self.rows, self.fresh, self.doing, self.since = {}, {}, set(), "", 0
         theme.apply(self)
-        self.old = ttk.LabelFrame(self, text="Continue with")
-        self.old.pack(fill="x", padx=14, pady=(12, 6))
+        self.geometry("%dx%d" % (min(1240, self.winfo_screenwidth() - 40), min(860, self.winfo_screenheight() - 110)))
+        # what has to stay in view, whatever there is above it, comes first
+        ttk.Label(self, text="Version " + multiworld.VERSION, padding=(14, 0, 14, 8), foreground=theme.LINE).pack(side="bottom", anchor="e")
+        self.status = ttk.Label(self, text="Looking at the installed games ...", padding=(14, 0, 14, 4), wraplength=980, justify="left", foreground=theme.SOFT)
+        self.status.pack(side="bottom", fill="x")
+        older = ttk.LabelFrame(self, text="Continue with")
+        older.pack(fill="x", padx=14, pady=(12, 6))
+        self.older = Scrolled(older, height=60)
+        self.older.pack(fill="x", padx=2, pady=2)
+        self.old = self.older.inside
         self.new = ttk.LabelFrame(self, text="New multiworld")
         self.new.pack(fill="both", expand=True, padx=14, pady=6)
-        self.table = ttk.Frame(self.new)
-        self.table.pack(fill="x", padx=8, pady=6)
+        go = ttk.Frame(self.new)
+        go.pack(side="bottom", fill="x", padx=8, pady=10)
+        ttk.Label(go, text="Name").pack(side="left")
+        self.name = ttk.Entry(go, width=30)
+        self.name.insert(0, multiworld.free_name(self.known))
+        self.name.pack(side="left", padx=8)
+        self.go = ttk.Button(go, text="Create and play", style="Go.TButton", command=self._create)
+        self.go.pack(side="right")
         tools = ttk.Frame(self.new)
-        tools.pack(fill="x", padx=8)
+        tools.pack(side="bottom", fill="x", padx=8, pady=(6, 0))
         self.auto = ttk.Button(tools, text="Set up automatically", command=self._auto)
         self.auto.pack(side="left", padx=(0, 8))
         self.pick = ttk.Button(tools, text="Choose games...", command=self._pick)
@@ -327,17 +348,9 @@ class Setup(tk.Tk):
         self.find.pack(side="left")
         self.bizhawk = ttk.Button(tools, text="Choose BizHawk...", command=self._bizhawk)
         self.bizhawk.pack(side="left", padx=8)
-        go = ttk.Frame(self.new)
-        go.pack(fill="x", padx=8, pady=10)
-        ttk.Label(go, text="Name").pack(side="left")
-        self.name = ttk.Entry(go, width=30)
-        self.name.insert(0, multiworld.free_name(self.known))
-        self.name.pack(side="left", padx=8)
-        self.go = ttk.Button(go, text="Create and play", style="Go.TButton", command=self._create)
-        self.go.pack(side="right")
-        self.status = ttk.Label(self, text="Looking at the installed games ...", padding=(14, 0, 14, 12), wraplength=900, justify="left", foreground=theme.SOFT)
-        ttk.Label(self, text="Version " + multiworld.VERSION, padding=(14, 0, 14, 12), foreground=theme.LINE).pack(side="bottom", anchor="e")
-        self.status.pack(fill="x")
+        self.games = Scrolled(self.new)
+        self.games.pack(fill="both", expand=True, padx=8, pady=(6, 0))
+        self.table = self.games.inside
         self._show_old()
         self._work(lambda: (multiworld.tidy(), multiworld.worlds())[1], self._first)
         self._listen()
@@ -409,8 +422,10 @@ class Setup(tk.Tk):
             lines.append("Games found: %s." % ", ".join(sorted(map(short, found))))
         if missing:
             lines.append("Not found: %s. If you have them, press \"Find my games in a folder...\"." % ", ".join(sorted(missing)))
-            if packed:
-                lines.append("There are .7z or .rar files here. If your games are in them, unpack them first.")
+            names = multiworld.file_names([game for game in wanted if not self._have(game)])
+            packed = [os.path.basename(path) for path, games in finder.likely(packed, names) if games]
+            if packed:                                                          # only what may really be one of them
+                lines.append("These may be some of them, but have to be unpacked or converted to .bin first: %s." % ", ".join(brief(packed)))
         return sorted(wanted), lines
 
     def _looked(self, result):
@@ -423,7 +438,7 @@ class Setup(tk.Tk):
             return "BizHawk was not found. Get version 2.10, start it once, then press \"Choose BizHawk...\"."
         version = finder.version(os.path.join(self.known["bizhawk"], "EmuHawk.exe"))
         text = "BizHawk %d.%d: %s" % (*version, self.known["bizhawk"])
-        return text if version == finder.TESTED else text + "\nThis was made with version %d.%d. Others may not work." % finder.TESTED
+        return text if version in finder.WORKS else text + "\nThis was made with version %d.%d. Others may not work." % finder.TESTED
 
     # ---- doing things that take a while ----------------------------------------
     def _work(self, job, done):
@@ -461,10 +476,10 @@ class Setup(tk.Tk):
 
     def _enable(self):
         state = "disabled" if self.busy else "normal"
-        for button in (self.go, self.auto, self.pick, self.find, self.bizhawk, *(b for row in self.rows.values() for b in row["buttons"]), *self.old.winfo_children()):
-            for part in (button, *button.winfo_children()):
-                if isinstance(part, (ttk.Button, ttk.Checkbutton)):
-                    part["state"] = state
+        for button in (self.go, self.auto, self.pick, self.find, self.bizhawk, *(b for row in self.rows.values() for b in row["buttons"]),
+                       *(b for row in self.old.winfo_children() for b in row.winfo_children())):
+            if isinstance(button, (ttk.Button, ttk.Checkbutton)):
+                button["state"] = state
         for game, row in self.rows.items():
             if not self._have(game):
                 row["tick"]["state"] = "disabled"
@@ -474,22 +489,37 @@ class Setup(tk.Tk):
         for part in self.old.winfo_children():
             part.destroy()
         found = multiworld.existing(self.known)
-        for name, path, games in found[:6]:
+        for name, path, games in found:
+            games = ", ".join(games)
             row = ttk.Frame(self.old)
             row.pack(fill="x", padx=8, pady=2)
             ttk.Button(row, text="Play", command=lambda path=path: self._play(path)).pack(side="left")
-            ttk.Label(row, text=name, width=30).pack(side="left", padx=8)
-            ttk.Label(row, text=", ".join(games), foreground=theme.SOFT).pack(side="left")
+            ttk.Label(row, text=name if len(name) <= 30 else name[:28] + "...", width=26).pack(side="left", padx=8)
             ttk.Button(row, text="Delete", command=lambda name=name, path=path: self._delete(name, path)).pack(side="right")
+            ttk.Label(row, text=games if len(games) <= 64 else games[:62].rsplit(",", 1)[0] + " ...", foreground=theme.SOFT).pack(side="left")
         if not found:
-            ttk.Label(self.old, text="Nothing yet. Pick some games below.").pack(anchor="w", padx=8, pady=4)
+            row = ttk.Frame(self.old)
+            row.pack(fill="x", padx=8, pady=4)
+            ttk.Label(row, text="Nothing yet. Pick some games below.").pack(anchor="w")
+        self.update_idletasks()
+        self.older.canvas["height"] = min(self.old.winfo_reqheight(), 170)
 
     def _play(self, path):
-        if self._bizhawk_there():
+        gone = [g["label"] for g in multiworld.open_session(path)["games"] if g.get("game") and g["game"] not in self.about]
+        if gone:
+            self._ready("")
+            messagebox.showwarning("Game Switcher", "The Archipelago world of %s is not here any more. Add it again with \"Choose games...\"." % ", ".join(gone))
+        elif multiworld.is_open(path):
+            self._ready("")
+            messagebox.showinfo("Game Switcher", "This one is open already.")
+        elif self._bizhawk_there():
             self.chosen = path
             self.destroy()
 
     def _delete(self, name, path):
+        if multiworld.is_open(path):
+            messagebox.showwarning("Game Switcher", "%s is open. Close it first." % name)
+            return
         folder = os.path.dirname(path)
         size = sum(os.path.getsize(os.path.join(folder, f)) for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f)))
         if messagebox.askokcancel("Game Switcher", "Delete %s, its games and its progress on the server (%.1f GB)?\nBizHawk's memory cards stay." % (name, size / 2**30), icon="warning"):
@@ -534,7 +564,8 @@ class Setup(tk.Tk):
     def _refresh(self, game):
         row, path, have = self.rows[game], self.known["yamls"].get(game), self._have(game)
         row["original"].configure(text="game found" if have else "game not found", foreground=theme.TEXT["green" if have else "salmon"])
-        row["choose"].grid_remove() if have else row["choose"].grid()
+        lacking = [name for name in self.about[game]["roms"] if not os.path.exists(self.known["roms"].get(game, {}).get(name, ""))]
+        row["choose"].grid() if lacking else row["choose"].grid_remove()
         row["options"]["text"] = "standard options" if not path else "options set here" if os.path.dirname(path) == OPTIONS else "from " + os.path.basename(path)
         if not have:
             row["ticked"].set(False)
@@ -556,18 +587,30 @@ class Setup(tk.Tk):
             self._work(lambda: multiworld.find_roms([folder], self.known)[0], self._found)
 
     def _choose(self, game):
-        path = filedialog.askopenfilename(title="%s: %s" % (short(game), " or ".join(rom["what"] for rom in self.about[game]["roms"].values())))
-        if path:
-            if path.lower().endswith(".cue"):
-                path = path[:-4] + ".bin"
-            self._doing("Checking the file ...")
+        roms, there = self.about[game]["roms"], self.known["roms"].get(game, {})
+        lacking = [name for name in roms if not os.path.exists(there.get(name, ""))] or list(roms)
+        path = filedialog.askopenfilename(title="%s: %s" % (short(game), " or ".join(roms[name]["what"] for name in lacking)))
+        if not path:
+            return
+        path = finder.disc(os.path.normpath(path))
 
-            def check():
-                found, _ = multiworld.find_roms([path], self.known)
-                if game not in found:
-                    raise Problem("%s is not the version of %s this needs." % (os.path.basename(path), game))
-                return found
-            self._work(check, self._found)
+        def take(name=lacking[0]):
+            self.known["roms"].setdefault(game, {})[name] = path
+            return [game]
+        if not roms[lacking[0]]["checked"]:                                     # its world does not say how to recognise it
+            self._found(take())
+            return
+        self._doing("Checking the file ...")
+
+        def checked(found):
+            if game in found:
+                self._found(found)
+            elif messagebox.askyesno("Game Switcher", "%s does not look like the version this needs:\n%s\n\nUse it anyway?" % (
+                    os.path.basename(path), " or ".join(roms[name]["what"] for name in lacking)), icon="warning"):
+                self._found(take())
+            else:
+                self._ready("")
+        self._work(lambda: multiworld.find_roms([path], self.known)[0], checked)
 
     def _bizhawk_there(self):
         if os.path.exists(os.path.join(self.known["bizhawk"], "EmuHawk.exe")):

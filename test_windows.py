@@ -4,6 +4,7 @@
 
 Only looks at windows of the switcher it started, and presses F11 only while one of them is in front.
 """
+import atexit
 import ctypes
 import json
 import mmap
@@ -84,19 +85,64 @@ find = lambda: s.user32.FindWindowW(None, TITLE)
 if find():
     raise SystemExit("the switcher is already open")
 began = time.time()
-subprocess.Popen([sys.executable.replace("python.exe", "pythonw.exe"), os.path.join(s.HERE, "switcher.py"), path])
+# as the program starts, but never with a sound: whatever BizHawk's settings say, or if it has none yet
+MUTED = """
+import json, os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import switcher
+class Muted:
+    def __getattr__(self, name):
+        return getattr(subprocess, name)
+    def Popen(self, command, **more):
+        if isinstance(command, str) and "EmuHawk.exe" in command:
+            path, config = command.split('--config="')[1].split('"')[0], {}
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    config = json.load(f)
+            config.update(SoundEnabled=False, SoundVolume=0)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(config, f)
+        return subprocess.Popen(command, **more)
+switcher.subprocess = Muted()
+switcher.ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
+switcher.play(sys.argv[2])
+"""
+subprocess.Popen([sys.executable.replace("python.exe", "pythonw.exe"), "-c", MUTED, s.HERE, path])
 main, pid = until(find, 20), ctypes.c_ulong()
 if not check(main, "the switcher opened"):
     sys.exit(1)
 s.user32.GetWindowThreadProcessId(main, ctypes.byref(pid))
 owner = pid.value
+
+
+def close():
+    """With the X button, as a player does. Also if this test stops halfway: never leave it on somebody's screen."""
+    if not s.windows_of(owner):
+        return None
+    s.user32.PostMessageW(main, s.WM_CLOSE, 0, 0)
+    asked = until(lambda: next((h for h, t in s.windows_of(owner).items() if t == "Game Switcher"), None), 5)
+    if asked:
+        s.user32.PostMessageW(asked, 0x111, 1, 0)                   # OK
+    return asked
+
+
+if "keep" not in sys.argv:
+    atexit.register(lambda: close() and until(lambda: not s.windows_of(owner), 40))
 emulators = until(lambda: (lambda e: len(e) == count and e)(sorted(p for p, name in started_by(owner).items() if name == "EmuHawk.exe")), 60) or []
 if not check(len(emulators) == count, "%d emulators opened" % count):
     sys.exit(1)
+loud = [f for f in (os.path.join(s.plain_folder(), d, str(s.FIRST_PORT + i), "config.ini") for d in os.listdir(s.plain_folder()) if d.startswith("game-switcher-") for i in range(count))
+        if os.path.exists(f) and os.path.getmtime(f) > began and json.load(open(f, encoding="utf-8"))["SoundEnabled"]]
+check(not loud, "none of them makes a sound", loud or "")
 channel = mmap.mmap(-1, s.CHANNEL_SIZE, tagname="GameSwitcher%d_%d" % (owner, s.FIRST_PORT), access=mmap.ACCESS_READ)
 playing = lambda: bytes(channel[:5]).decode()
 check(until(lambda: playing() != s.NOBODY, 60), "the first game is being played", "%.0fs after starting" % (time.time() - began))
-titles = {h: (t, p) for p in emulators for h, t in s.windows_of(p).items() if "BizHawk" in t and "Lua Console" not in t}
+def games_windows():
+    return {h: (t, p) for p in emulators for h, t in s.windows_of(p).items() if spec["name"] in t and "BizHawk" in t}
+
+
+check(until(lambda: len(games_windows()) == count and not any("Lua Console" in t for p in emulators for t in s.windows_of(p).values()), 60), "every game is open", "%.0fs after starting" % (time.time() - began))
+titles = games_windows()
 windows = [next((h for h, (t, _) in titles.items() if "%s %s" % (spec["name"], g["label"]) in t), None) for g in spec["games"]]
 check(all(windows), "each has its window")
 extra = [t for p, name in started_by(owner).items() if name.startswith("python") for t in s.windows_of(p).values() if t]
@@ -143,14 +189,11 @@ subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName 
                     right - left, bottom - top, left, top, os.path.join(s.HERE, "test-states", "switcher.png"))])
 s.bring_forward(windows[0])
 if "keep" not in sys.argv:
-    s.user32.PostMessageW(main, s.WM_CLOSE, 0, 0)
-    asked = until(lambda: next((h for h, t in s.windows_of(owner).items() if t == "Game Switcher"), None), 5)
-    if check(asked, "closing it asks first"):
-        s.user32.PostMessageW(asked, 0x111, 1, 0)                   # OK
+    if check(close(), "closing it asks first"):
         at = time.time()
         check(until(lambda: not s.windows_of(owner), 40), "it closes", "%.1fs" % (time.time() - at))
         check(until(lambda: not started_by(owner), 10), "everything it started is closed", list(started_by(owner).values()) or "")
-        written = [any(os.path.exists(os.path.join(s.BIZHAWK, kind, "SaveRAM", "%s %s.SaveRAM" % (spec["name"], label))) for kind in ("PSX", "SNES")) 
+        written = [any(os.path.exists(os.path.join(s.BIZHAWK, kind, "SaveRAM", os.path.splitext(os.path.basename(g["disc"]))[0] + ".SaveRAM")) for kind in ("PSX", "SNES")) 
                    or g["disc"].endswith(".sfc") and open(g["disc"], "rb").read()[0x7FD8] == 0      # X3 has nothing to save to
                    for label, g in zip(labels, spec["games"])]
         check(all(written), "the memory cards were written", written)

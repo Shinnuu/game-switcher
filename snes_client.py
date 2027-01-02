@@ -12,7 +12,7 @@ import copy
 import time
 import types
 
-from playing import DEATHS_REACH_FROZEN, OnlyWhilePlayed, address, being_played, port
+from playing import DEATHS_REACH_FROZEN, OnlyWhilePlayed, address, being_played, mine, port, report
 
 import Utils
 
@@ -84,7 +84,14 @@ async def snes_write(ctx, write_list):
     return not ctx.exit_event.is_set()
 
 
-find_handler = AutoSNIClientRegister.get_handler
+async def find_handler(ctx):
+    for handler in mine(AutoSNIClientRegister.game_handlers.values()):
+        try:
+            if await handler.validate_rom(ctx):
+                return handler
+        except Exception as error:
+            report(error)
+    return None
 
 
 async def get_handler(ctx):
@@ -96,7 +103,11 @@ async def get_handler(ctx):
 
         async def game_watcher(ctx):
             if ctx.deliver_deaths():
-                await watch(ctx)
+                try:
+                    await watch(ctx)
+                except Exception as error:                                      # the stock loop would let go of the game
+                    report(error)
+                    await asyncio.sleep(1)
 
         async def validate_rom(ctx):
             nonlocal heartbeat

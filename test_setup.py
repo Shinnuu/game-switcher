@@ -45,6 +45,8 @@ os.makedirs(known["multiworlds"])
 
 s = w.Setup()
 s.withdraw()
+for box in ("showerror", "showwarning", "showinfo", "askyesno", "askokcancel"):             # a real one would wait for a click for ever
+    setattr(w.messagebox, box, lambda title, text="", box=box, **more: print("FAIL an unexpected %s: %s" % (box, text), flush=True))
 
 
 def wait(seconds=60):
@@ -70,7 +72,7 @@ asked, told = [], []
 yes, info, look = w.messagebox.askyesno, w.messagebox.showinfo, finder.games
 w.messagebox.askyesno, w.messagebox.showinfo = lambda title, text: asked.append(text) or True, lambda title, text: told.append(text)
 nes = [mine[g]["rom_file"] for g in ("Mega Man 2", "Mega Man 3")]
-finder.games, finder.apworlds, finder.loose_apworlds = lambda *_: (nes, [], 2), lambda: [], lambda: []
+finder.games, finder.apworlds, finder.loose_apworlds = lambda *_: (nes, [], []), lambda: [], lambda: []
 settings, multiworld.SETTINGS, s.known = multiworld.SETTINGS, os.path.join(work, "none yet.json"), dict(known, bizhawk="", roms={}, shown=[])
 s._show_games(multiworld.worlds())
 check("No games yet" in s.status["text"], "without games it says how to get some", s.status["text"])
@@ -82,13 +84,27 @@ check([w.short(g) for g in s.rows] == ["Mega Man 2", "Mega Man 3"] and os.path.e
 asked.clear()
 s._first(multiworld.worlds())
 check(not asked, "it asks only once")
-finder.games = lambda *_: ([], [], 2)
+finder.games = lambda *_: ([], [], ["C:/Games/Mega Man 2 (USA).7z", "C:/Games/Holiday photos.rar"])
 s.known["roms"] = {}
 s._auto()
 wait()
-check("Not found: Mega Man 2, Mega Man 3" in told[-1] and "unpack them first" in told[-1], "finding nothing, it says what to do")
+check("Not found: Mega Man 2, Mega Man 3" in told[-1] and "Mega Man 2 (USA).7z" in told[-1] and "Holiday" not in told[-1], "finding nothing, it says what to do", told[-1].replace("\n\n", " | "))
 w.messagebox.askyesno, w.messagebox.showinfo, finder.games, multiworld.SETTINGS = yes, info, look, settings
 s.known = dict(known, shown=list(X))
+s._show_games(multiworld.worlds())
+
+# an original that is not the one the world knows
+other, questions, choose = os.path.join(work, "another version.sfc"), [], w.filedialog.askopenfilename
+with open(other, "wb") as f:
+    f.write(b"not it" * 9999)
+w.filedialog.askopenfilename = lambda **_: other
+for answer in (False, True):
+    w.messagebox.askyesno = lambda title, text, **_: questions.append(text) or answer
+    s._choose("Mega Man X")
+    wait()
+    check(s._have("Mega Man X") == answer and len(questions) == 1 + answer and "Use it anyway?" in questions[-1], "a file that does not fit is %s" % ("used if that is wanted" if answer else "not used without asking"))
+s.known["roms"].pop("Mega Man X", None)
+w.filedialog.askopenfilename = choose
 s._show_games(multiworld.worlds())
 
 # the list of games

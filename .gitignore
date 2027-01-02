@@ -13,6 +13,7 @@
 /Multiworlds/
 /error.txt
 /worlds not loaded.txt
+/last session.txt
 *.sfc
 *.smc
 *.nes
