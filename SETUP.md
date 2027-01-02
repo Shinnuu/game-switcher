@@ -87,6 +87,8 @@ They go to the game whose tab is open, or otherwise to the one you are playing.
   the details. Send that file along when you ask for help.
 - **A game you have is not in the list:** it may have an Archipelago client of its own, like MegaMan Battle Network 3
   or Ocarina of Time. Those cannot be frozen, so they do not work here.
+- **SNES games do not need a separate Snes9x.** They run in BizHawk, which has Snes9x built in. Game Switcher selects it
+  by itself.
 - **Settings changed in these BizHawk windows are gone next time:** change them in BizHawk itself. Each game
   here starts with a copy of BizHawk's own settings.
 - **"Something went wrong":** the details are in `error.txt` in the Game Switcher folder. Send that file along

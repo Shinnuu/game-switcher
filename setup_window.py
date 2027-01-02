@@ -336,6 +336,7 @@ class Setup(tk.Tk):
         self.go = ttk.Button(go, text="Create and play", style="Go.TButton", command=self._create)
         self.go.pack(side="right")
         self.status = ttk.Label(self, text="Looking at the installed games ...", padding=(14, 0, 14, 12), wraplength=900, justify="left", foreground=theme.SOFT)
+        ttk.Label(self, text="Version " + multiworld.VERSION, padding=(14, 0, 14, 12), foreground=theme.LINE).pack(side="bottom", anchor="e")
         self.status.pack(fill="x")
         self._show_old()
         self._work(lambda: (multiworld.tidy(), multiworld.worlds())[1], self._first)
@@ -620,7 +621,7 @@ class Setup(tk.Tk):
 
 def report(error):
     """Nothing may fail without a word: pythonw has nowhere else to say it."""
-    text = "".join(traceback.format_exception(error))
+    text = "Game Switcher %s\n%s" % (multiworld.VERSION, "".join(traceback.format_exception(error)))
     path = os.path.join(HERE, "error.txt")
     try:
         with open(path, "w", encoding="utf-8") as f:

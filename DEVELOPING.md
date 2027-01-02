@@ -45,6 +45,11 @@ knows them. Build the download before that: `package.py` refuses an `ap/` with g
 - BizHawk names saves after the disc or ROM. Every multiworld's games carry its name, or a save from an old seed
   would turn up in a new one.
 - BizHawk rewrites its settings as it closes. Each game gets a copy, or they would overwrite each other's.
+- SNES games always run in BizHawk's Snes9x core. Faust keeps save memory where the worlds do not look, and BSNES does
+  not start some games without a firmware. Other settings that would get in the way are in `switcher.SETTINGS`.
+- Archipelago's code runs with `-O`, as in an installed Archipelago. Without it, outdated calls in a world are errors.
+- The worlds in an installation's `lib/worlds` are compiled and only work in that version. `multiworld.unusable` keeps
+  them out.
 - BizHawk's Lua cannot open a path with letters like é. The scripts go to a folder without them
   (`switcher.plain_folder`); the games themselves may be anywhere.
 - Archipelago opens its client window unless `--nogui` is in `sys.argv`, whatever `launch` is given.

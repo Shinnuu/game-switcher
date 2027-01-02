@@ -63,6 +63,7 @@ def picture(window, path):
 
 def main():
     test_live.quiet_config()
+    os.makedirs(test_live.STATES, exist_ok=True)
     known = multiworld.load_settings()
     folder = os.path.join(known["multiworlds"], NAME)
     work = tempfile.mkdtemp(prefix="switcher-games-", dir=switcher.plain_folder())      # its drivers are Lua, too

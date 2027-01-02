@@ -23,7 +23,7 @@ import time
 from ctypes import wintypes
 from urllib.parse import quote
 
-from multiworld import AP, HERE, NO_WINDOW, load_settings, open_session, writable
+from multiworld import AP, HERE, NO_WINDOW, PYTHON, load_settings, open_session, writable
 
 BIZHAWK = load_settings()["bizhawk"]
 CLIENTS = {"bizhawk": "game_client.py", "snes": "snes_client.py"}
@@ -176,6 +176,34 @@ def bring_forward(hwnd):
     return True
 
 
+# What several games at once need, whatever the player's BizHawk is set to. Only the copies are changed.
+SETTINGS = {
+    "SingleInstanceMode": False,                # every game would end up in the first window
+    "RunInBackground": True,                    # a game in the background would never boot
+    "AcceptBackgroundInput": False, "AcceptBackgroundInputControllerOnly": False,       # every game would get every button
+    "StartPaused": False, "RunLuaDuringTurbo": True,
+    "RAHardcoreMode": False,                    # RetroAchievements' hardcore mode is not for scripts
+}
+
+
+def suitable(path, target):
+    """Copies BizHawk's settings with what this needs."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            config = json.load(f)
+        config.update({name: value for name, value in SETTINGS.items() if name in config})
+        # The worlds of SNES games expect the save memory where Snes9x has it, and some games do not start in BSNES
+        # without a firmware. Snes9x is BizHawk's own choice as well.
+        config.get("PreferredCores", {})["SNES"] = "Snes9x"
+        for name in ("RecentLua", "RecentLuaSession"):                          # not another script beside ours
+            if isinstance(config.get(name), dict):
+                config[name]["AutoLoad"] = False
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2)
+    except (OSError, ValueError, AttributeError, TypeError):
+        shutil.copy(path, target)
+
+
 def plain_folder():
     """Somewhere to put BizHawk's scripts. Its Lua cannot open a path with letters like é, and such a name is often the player's own."""
     places = [tempfile.gettempdir(), os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "GameSwitcher"), os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"), "GameSwitcher")]
@@ -281,13 +309,13 @@ class Session:
     def start(self):
         address = self.spec["server"] = self.spec.get("server") or "localhost:%d" % free_ports(SERVER_PORT, 1)[0]
         if self.spec.get("host"):
-            self.server = Process("server", [sys.executable, "MultiServer.py", "--host", "localhost",
+            self.server = Process("server", [*PYTHON, "MultiServer.py", "--host", "localhost",
                                              "--port", address.rsplit(":", 1)[1], self.spec["host"]], AP, self.say)
             if not self.server.seen("server listening", 40):
                 raise RuntimeError("the Archipelago server did not start")
         for game in self.games:
             self._start_emulator(game)
-            game.client = Process(game.label, [sys.executable, os.path.join(HERE, CLIENTS[game.kind]), str(game.port),
+            game.client = Process(game.label, [*PYTHON, os.path.join(HERE, CLIENTS[game.kind]), str(game.port),
                                               "archipelago://%s:None@%s" % (quote(game.slot), address), self.name,
                                               *(self.test or {}).get("client", ())], AP, self.say)
         if not self.test:
@@ -318,7 +346,7 @@ class Session:
         # A copy each: BizHawk rewrites its settings as it closes, and several would overwrite each other's.
         config, own = os.path.join(folder, "config.ini"), (self.test or {}).get("config") or os.path.join(BIZHAWK, "config.ini")
         if os.path.exists(own):                         # a BizHawk that was never opened has none yet, and makes it
-            shutil.copy(own, config)
+            suitable(own, config)
         game.emulator = subprocess.Popen('"%s" --config="%s" --lua="%s" "%s"' % (
             os.path.join(BIZHAWK, "EmuHawk.exe"), config, script, game.disc), cwd=BIZHAWK, startupinfo=show)
 

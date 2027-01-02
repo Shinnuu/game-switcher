@@ -2,7 +2,7 @@
 
     py -3.13 test_places.py [Game-Switcher.zip]         default: dist/Game-Switcher.zip
 
-Needs mmx2, mmx5 and mmx6.apworld in test-worlds/, and the originals of Mega Man 2 and X2.
+Needs mmx2, mmx3, mmx5 and mmx6.apworld in test-worlds/, and the originals of Mega Man 2 and X2.
 
 Uses the packaged program and its own Python throughout, in a folder with accents and symbols in its name,
 and with a temporary folder like that of a player called José.
@@ -67,13 +67,15 @@ with open(os.path.join(archipelago, "host.yaml"), "w", encoding="utf-8") as f:
     f.write("bizhawkclient_options:\n  emuhawk_path: '%s\\EmuHawk.exe'\nmmx2_options:\n  rom_file: '%s\\zwei é.sfc'\n" % (bizhawk, roms))
 
 
-def world(source, target, **changes):
-    """A copy of a world with a changed manifest."""
+def world(source, target, code="", **changes):
+    """A copy of a world with a changed manifest, and more code at its end."""
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, "w") as new:
         for name in old.namelist():
             data = old.read(name)
             if name.count("/") == 1 and name.endswith("/archipelago.json"):
                 data = json.dumps({**json.loads(data.decode("utf-8-sig")), **changes}).encode()
+            if code and name.count("/") == 1 and name.endswith("/__init__.py"):
+                data += code.encode()
             new.writestr(name, data)
 
 
@@ -138,6 +140,16 @@ for line in played.stdout.splitlines():
     if line.startswith("FAIL"):
         print("     ", line)
 
+# ---- an older world, which still uses what Archipelago has given up ------------------------
+outdated = os.path.join(work, "outdated.apworld")
+world(os.path.join(worlds, "mmx3.apworld"), outdated, code="\n\nimport Utils\nUtils.get_options()\n")
+shutil.copy(outdated, os.path.join(work, "mmx3.apworld"))                       # the file has to be called like the world
+old = run("""
+import multiworld as m
+print("RESULT " + json.dumps(m.add_worlds([sys.argv[1]])))
+""", os.path.join(work, "mmx3.apworld"))
+check(old == [["Mega Man X3"], []], "an older world with outdated calls works, as in an installed Archipelago", old)
+
 # ---- an installation in an unusual place, with its own games in it ------------------------
 stream = os.path.join(work, "Stream", "Stream", "Archipelago")
 os.makedirs(os.path.join(stream, "lib", "worlds"))
@@ -181,7 +193,7 @@ m.obtain(m.obtainable())
 w = m.worlds()
 print("RESULT " + json.dumps(dict(before=before, after=len(w["games"]), left=m.obtainable(), failed=w["failed"])))
 """)
-check(own and own["after"] == 20 and not own["left"] and not own["failed"], "all 17 of Archipelago's own games can be downloaded", own)
+check(own and own["after"] == 21 and not own["left"] and not own["failed"], "all 17 of Archipelago's own games can be downloaded", own)
 
 # ---- moving it --------------------------------------------------------------------
 made = run("""

@@ -20,10 +20,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import finder
 
+VERSION = "0.1.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.path.join(HERE, "ap")
 SETTINGS, MULTIWORLDS, ASIDE = os.path.join(HERE, "settings.json"), os.path.join(HERE, "Multiworlds"), os.path.join(HERE, "adding-worlds")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
+PYTHON = [sys.executable, "-O"]                 # as an installed Archipelago runs: without -O, outdated calls in a world are errors
 ARCHIPELAGO = "18c3b19cfa513717f3fc4e1583e5e2bc75e3c670"      # the commit ap/ is made from
 # The games that are part of Archipelago and can be played here, and where they are in it. None of them comes with this
 # program: the ones the player picks are downloaded from Archipelago itself, at the same commit.
@@ -83,7 +85,7 @@ def writable(folder=HERE):
 
 
 def archipelago(*args, seconds=300):
-    done = subprocess.run([sys.executable, os.path.join(HERE, "ap_run.py"), *args], cwd=AP, stdin=subprocess.DEVNULL, capture_output=True,
+    done = subprocess.run([*PYTHON, os.path.join(HERE, "ap_run.py"), *args], cwd=AP, stdin=subprocess.DEVNULL, capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=seconds, creationflags=NO_WINDOW,
                           env=dict(os.environ, SKIP_REQUIREMENTS_UPDATE="1", PYTHONIOENCODING="utf-8"))
     answers = [line for line in done.stdout.splitlines() if line.startswith("ANSWER ")]
@@ -420,7 +422,7 @@ def add_worlds(paths, say=lambda text: None):
                 reason = after["failed"].get(game) or after["failed"].get(os.path.splitext(name)[0]) or "Archipelago does not say why."
                 why.append("%s could not be loaded: %s" % (name, reason.splitlines()[-1]))
                 with open(os.path.join(HERE, "worlds not loaded.txt"), "a", encoding="utf-8") as f:
-                    f.write("%s\n%s\n\n" % (name, reason))
+                    f.write("Game Switcher %s, %s\n%s\n\n" % (VERSION, name, reason))
                 undo(name)
         after = worlds()
     except BaseException:
