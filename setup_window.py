@@ -27,8 +27,6 @@ from multiworld import HERE, Problem, player_name, short
 
 OPTIONS = os.path.join(HERE, "options")
 LOOKING = "Looking for your games. This can take a minute ..."
-NO_BIOS = ("BizHawk has no PlayStation BIOS yet, and does not open PlayStation games without one.\n"
-           "In BizHawk, open Config > Firmware and add it there.")
 QUIET_GROUPS = ("Item & Location Options",)     # the same for every game, and rarely wanted
 
 
@@ -261,6 +259,9 @@ class Picker(tk.Toplevel):
         for row, game in enumerate(sorted(multiworld.obtainable(), key=str.lower), line + 1):
             self.wanted[game] = tk.BooleanVar(value=game in already)
             ttk.Checkbutton(self.list.inside, text=game, variable=self.wanted[game]).grid(row=row, column=0, sticky="w")
+        ttk.Label(self.list.inside, foreground=theme.SOFT, wraplength=520, justify="left", text="Not here: games with a client program of their own, which cannot be "
+                  "frozen. For example MegaMan Battle Network 3, Ocarina of Time, The Legend of Zelda and Link's Awakening.").grid(
+            row=line + 2 + len(self.wanted), column=0, columnspan=2, sticky="w", pady=(14, 8))
 
     def _add(self):
         paths = filedialog.askopenfilenames(parent=self, title="Archipelago worlds", filetypes=[("Archipelago world", "*.apworld")])
@@ -409,8 +410,6 @@ class Setup(tk.Tk):
             lines.append("Not found: %s. If you have them, press \"Find my games in a folder...\"." % ", ".join(sorted(missing)))
             if packed:
                 lines.append("There are .7z or .rar files here. If your games are in them, unpack them first.")
-        if any("PSX" in known[g]["systems"] for g in found) and self.known["bizhawk"] and not finder.has_playstation_bios(self.known["bizhawk"]):
-            lines.append(NO_BIOS)
         return sorted(wanted), lines
 
     def _looked(self, result):
@@ -612,9 +611,6 @@ class Setup(tk.Tk):
         if not picked:
             messagebox.showinfo("Game Switcher", "Tick at least one game.")
         elif self._bizhawk_there():
-            if any("PSX" in self.about[g]["systems"] for g in picked) and not finder.has_playstation_bios(self.known["bizhawk"]) and not messagebox.askokcancel(
-                    "Game Switcher", NO_BIOS + "\n\nContinue anyway?", icon="warning"):
-                return
             self.known["picked"] = picked
             multiworld.save_settings(self.known)
             name, picks = self.name.get(), [(game, self.known["yamls"].get(game)) for game in picked]

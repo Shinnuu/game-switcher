@@ -39,7 +39,8 @@ Tested so far with the worlds of Mega Man 2, 3, X2, X3, X4, X5 and X6. Reports a
 
 ## Not supported
 
-- Games with an Archipelago client of their own, like Ocarina of Time, and PC games: they cannot be frozen this way.
+- Games with an Archipelago client of their own, like MegaMan Battle Network 3, Ocarina of Time, The Legend of Zelda and
+  Link's Awakening, and PC games: they cannot be frozen this way.
 - Joining a multiworld that someone else hosts.
 - Changing a hint's priority by clicking it, as in Archipelago's client.
 

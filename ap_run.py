@@ -100,10 +100,6 @@ def describe_option(key, option):
     return about
 
 
-def systems(game):
-    return sorted({system for several, games in AutoBizHawkClientRegister.game_handlers.items() if game in games for system in several}) or ["SNES"]
-
-
 def describe():
     games = {}
     for game, world in WORLDS.items():
@@ -116,9 +112,8 @@ def describe():
                     there = next((g for g in groups if g["name"] == name), None)
                     there["options"].extend(new) if there else groups.append({"name": name, "options": new})
         games[game] = {"client": CLIENTS[game], "groups": groups, "version": getattr(world.world_version, "as_simple_string", lambda: "")(),
-                       "roms": {name: {"what": str(kind.description or "original game"), "file": str(kind.copy_to or "")} for name, kind in originals(world).items()},
-                       "systems": systems(game)}
-    return {"games": games, "failed": [str(f) for f in failed_world_loads],
+                       "roms": {name: {"what": str(kind.description or "original game"), "file": str(kind.copy_to or "")} for name, kind in originals(world).items()}}
+    return {"games": games, "failed": {str(name): str(reason).strip() for name, reason in failed_world_loads.items()},
             "others": sorted(set(AutoWorldRegister.world_types) - set(games) - {"Archipelago"})}
 
 

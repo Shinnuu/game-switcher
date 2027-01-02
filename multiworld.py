@@ -417,7 +417,10 @@ def add_worlds(paths, say=lambda text: None):
         games = {name: about_world(os.path.join(folder, name))[0] for name in put}
         for name, game in games.items():                                        # a failure is noted by the game's name or the file's
             if {game, os.path.splitext(name)[0]} & (set(after["failed"]) - set(before["failed"])) or game and game not in after["games"]:
-                why.append("%s could not be loaded." % name)
+                reason = after["failed"].get(game) or after["failed"].get(os.path.splitext(name)[0]) or "Archipelago does not say why."
+                why.append("%s could not be loaded: %s" % (name, reason.splitlines()[-1]))
+                with open(os.path.join(HERE, "worlds not loaded.txt"), "a", encoding="utf-8") as f:
+                    f.write("%s\n%s\n\n" % (name, reason))
                 undo(name)
         after = worlds()
     except BaseException:

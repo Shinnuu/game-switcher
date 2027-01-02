@@ -97,7 +97,7 @@ known = m.load_settings(); known["bizhawk"] = finder.bizhawks()[0]
 files, sure, packed = finder.games(known["bizhawk"], [], 1)
 roms, _ = m.find_roms(sure, known, 30, sure)
 m.save_settings(known)
-print("RESULT " + json.dumps(dict(empty=[len(empty["games"]), empty["failed"]], own=len(m.obtainable()), loose=[m.about_world(p)[1] for p in loose], six=six, why6=why6, places=finder.archipelagos(), bizhawk=known["bizhawk"], games=games, why=why, newer=[n[1:] for n in newer], roms=roms, x2=known["roms"].get("Mega Man X2"))))
+print("RESULT " + json.dumps(dict(empty=[len(empty["games"]), list(empty["failed"])], own=len(m.obtainable()), loose=[m.about_world(p)[1] for p in loose], six=six, why6=why6, places=finder.archipelagos(), bizhawk=known["bizhawk"], games=games, why=why, newer=[n[1:] for n in newer], roms=roms, x2=known["roms"].get("Mega Man X2"))))
 """, os.path.join(work, "Downloads"))
 if check(found, "it runs in %s" % os.path.basename(place)):
     check(found["empty"] == [0, []] and found["own"] == 17, "it comes without any games", "%d, and %d of Archipelago's to choose from" % (found["empty"][0], found["own"]))
@@ -107,6 +107,17 @@ if check(found, "it runs in %s" % os.path.basename(place)):
     check(sorted(found["games"]) == ["Mega Man X2", "Mega Man X5"] and not found["why"], "the worlds in Archipelago are added", found["games"])
     check([n[0] for n in found["newer"]] == ["Mega Man X6"], "a newer world is noticed, not taken without asking", found["newer"])
     check("Mega Man X2" in found["roms"] and "zwei" in found["x2"]["rom_file"], "a game Archipelago knows is found, whatever its name")
+
+# ---- worlds count on the packages an installed Archipelago has ------------------------------
+lacking = run("""
+import importlib
+bad = []
+for name in "bsdiff4 certifi colorama cymem docutils.io filetype jellyfish jinja2 markupsafe orjson pathspec PIL.Image platformdirs pygments pymem requests schema typing_extensions websockets win32api yaml maseya xxtea".split():
+    try: importlib.import_module(name)
+    except Exception as error: bad.append("%s: %r" % (name, error))
+print("RESULT " + json.dumps(bad))
+""")
+check(lacking == [], "its Python has the packages of an installed Archipelago", lacking or "")
 
 # ---- playing there, with real emulators -----------------------------------------
 for name in ("test_games.py", "test_live.py", "test_driver.lua"):

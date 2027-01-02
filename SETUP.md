@@ -83,7 +83,10 @@ They go to the game whose tab is open, or otherwise to the one you are playing.
 - **A game says "connecting" for more than a minute:** close the window and press Play again. If it stays
   that way, check that you have BizHawk 2.10.
 - **A game says "game not found":** the version is not the one its world needs. **Choose file...** tells you which.
-- **A PlayStation game does not open:** the BIOS is missing. See *What you need*.
+- **A world "could not be loaded":** the message says why, and `worlds not loaded.txt` in the Game Switcher folder has
+  the details. Send that file along when you ask for help.
+- **A game you have is not in the list:** it may have an Archipelago client of its own, like MegaMan Battle Network 3
+  or Ocarina of Time. Those cannot be frozen, so they do not work here.
 - **Settings changed in these BizHawk windows are gone next time:** change them in BizHawk itself. Each game
   here starts with a copy of BizHawk's own settings.
 - **"Something went wrong":** the details are in `error.txt` in the Game Switcher folder. Send that file along

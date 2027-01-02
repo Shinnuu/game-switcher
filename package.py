@@ -7,6 +7,7 @@ copy of Archipelago, and a Python with the packages these and Archipelago's game
 BIOS, no BizHawk, and nothing of this computer's settings.
 """
 import base64
+import importlib.metadata
 import json
 import os
 import re
@@ -76,6 +77,29 @@ Everything else is in "Setup guide.pdf", next to this file.
 """
 
 
+# Archipelago's window toolkit, and what only that needs. No client opens a window here.
+NO_WINDOWS = re.compile(r"kivy|kivymd|kivy-.*|asyncgui|asynckivy|materialyoucolor")
+
+
+def distributions():
+    """Every package an installed Archipelago has, whether we use it or not: worlds count on them."""
+    found, todo = {}, ["maseya-z3pr", "xxtea"]
+    with open(os.path.join(HERE, "ap", "requirements.txt"), encoding="utf-8") as f:
+        todo += [line for line in f if re.match(r"\w", line)]
+    todo += ["docutils", "filetype", "pillow", "pygments", "requests"]           # these come with its window toolkit
+    while todo:
+        name = re.sub(r"[-_.]+", "-", re.match(r"[\w.-]+", todo.pop())[0]).lower()
+        if name in found or NO_WINDOWS.fullmatch(name):
+            continue
+        try:
+            found[name] = importlib.metadata.distribution(name)
+        except importlib.metadata.PackageNotFoundError:
+            print("not installed here:", name)
+            continue
+        todo += [need for need in found[name].requires or [] if "extra ==" not in need]
+    return found
+
+
 def skip(*names):
     return shutil.ignore_patterns("__pycache__", "*.pyc", *names)
 
@@ -123,9 +147,16 @@ def main():
     for name in packages:
         path = os.path.join(source, name)
         shutil.copytree(path, os.path.join(site, name), ignore=skip("test", "tests")) if os.path.isdir(path) else shutil.copy(path, site)
-    for name in os.listdir(source):                                             # the packages' licences are in these
-        if name.endswith(".dist-info") and name.split("-")[0].lower() in {p.split(".")[0].lower() for p in packages}:
-            shutil.copytree(os.path.join(source, name), os.path.join(site, name))
+    everything = distributions()
+    print("and, as in an installed Archipelago:", ", ".join(sorted(everything)))
+    for found in everything.values():                                           # their licences are among the files
+        for file in found.files or []:
+            path = os.path.normpath(str(found.locate_file(file)))
+            inside = os.path.relpath(path, source)
+            if not inside.startswith("..") and not re.search(r"(^|\\)(__pycache__|tests?|demos?)\\|\.(pyc|chm)$", inside) and os.path.isfile(path):
+                target = os.path.join(site, inside)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copy(path, target)
     for file in [*FILES, "icon.ico"]:
         shutil.copy(os.path.join(HERE, file), APP)
     shutil.copytree(os.path.join(HERE, "fonts"), os.path.join(APP, "fonts"))

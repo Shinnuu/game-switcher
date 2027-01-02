@@ -12,6 +12,7 @@
 /unusable worlds/
 /Multiworlds/
 /error.txt
+/worlds not loaded.txt
 *.sfc
 *.smc
 *.nes

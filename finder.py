@@ -205,20 +205,6 @@ def games(bizhawk, skip=(), seconds=20):
     return list(found.values()), sure, packed
 
 
-def has_playstation_bios(bizhawk):
-    """A PlayStation BIOS is 512 KB. Without one BizHawk does not open a PlayStation game."""
-    known = settings_of(bizhawk)
-    paths = [str(p) for p in (known.get("FirmwareUserSpecifications") or {}).values()]
-    entries = known.get("PathEntries") or {}
-    for entry in entries.get("Paths", []) if isinstance(entries, dict) else entries:
-        if entry.get("Type") == "Firmware":
-            folder = os.path.join(bizhawk, entry.get("Path") or "Firmware")
-            paths += [os.path.join(folder, f) for f in os.listdir(folder)] if os.path.isdir(folder) else []
-    folder = os.path.join(bizhawk, "Firmware")
-    paths += [os.path.join(folder, f) for f in os.listdir(folder)] if os.path.isdir(folder) else []
-    return any(os.path.isfile(p) and os.path.getsize(p) == 512 * 1024 for p in paths)
-
-
 def plain(text):
     """Pokémon Émeraude (USA).gba -> pokemonemeraude"""
     import unicodedata
