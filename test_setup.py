@@ -104,8 +104,9 @@ before = sorted(os.listdir(os.path.join(multiworld.AP, "custom_worlds")))
 import zipfile
 bad = os.path.join(work, "broken.apworld")
 with zipfile.ZipFile(bad, "w") as z:
-    z.writestr("broken/__init__.py", "raise ValueError('no')")
-check("could not be loaded" in str(multiworld.add_worlds([bad])), "a broken .apworld is refused")
+    z.writestr("broken/__init__.py", "import a_package_nobody_has\nclass Client(BizHawkClient): pass\n")
+why = multiworld.add_worlds([bad])
+check(why[0] == [] and "No module named 'a_package_nobody_has'" in why[1][0], "a broken .apworld is refused, and it says why", why[1])
 own_client = os.path.join(work, "otherclient.apworld")
 with zipfile.ZipFile(own_client, "w") as z:
     z.writestr("otherclient/__init__.py", "from worlds.AutoWorld import World, WebWorld\nfrom BaseClasses import Region\nclass W(World):\n    game = 'Other Client'\n    item_name_to_id = {'a': 1}\n    location_name_to_id = {'b': 1}\n")
