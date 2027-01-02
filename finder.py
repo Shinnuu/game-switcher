@@ -110,6 +110,9 @@ def bizhawks(seconds=12):
     return sorted(found, key=lambda f: (version(os.path.join(f, "EmuHawk.exe")) == TESTED, version(os.path.join(f, "EmuHawk.exe"))), reverse=True)
 
 
+INSTALLED = []                                          # installations that were come across while looking for worlds
+
+
 def archipelagos():
     """Folders with Archipelago's settings or worlds: its installation, and where it puts them if it may not write there."""
     places = [os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "Archipelago"), os.path.join(os.path.expanduser("~"), "Archipelago"),
@@ -120,7 +123,7 @@ def archipelagos():
                 place = re.match(r'"?(.+?)\\Archipelago\w*\.exe', str(command), re.I)
                 if place:
                     places.append(place[1])
-    return [p for p in dict.fromkeys(map(os.path.normpath, places)) if os.path.isfile(os.path.join(p, "host.yaml")) or os.path.isdir(os.path.join(p, "custom_worlds"))]
+    return [p for p in dict.fromkeys(map(os.path.normpath, places + INSTALLED)) if os.path.isfile(os.path.join(p, "host.yaml")) or os.path.isdir(os.path.join(p, "custom_worlds"))]
 
 
 def host(folder):
@@ -142,10 +145,19 @@ def apworlds():
     return found
 
 
-def loose_apworlds(places=None, seconds=8):
-    """Worlds that lie around, as in Downloads. They are programs, so the player is asked before they are used."""
-    own = os.path.normcase(HERE) + os.sep
-    return [e.path for e in walk(places or usual_places(), 4, time.time() + seconds) if e.name.lower().endswith(".apworld") and not os.path.normcase(e.path).startswith(own)]
+def loose_apworlds(places=None, seconds=10):
+    """Worlds that lie around, as in Downloads. They are programs, so the player is asked before they are used.
+    An installation of Archipelago that turns up is noted instead: its own worlds only work there, and the ones
+    added to it are for apworlds()."""
+    found, own = [], os.path.normcase(HERE) + os.sep
+    for entry in walk(places or usual_places(), 4, time.time() + seconds):
+        name = entry.name.lower()
+        if name == "archipelagolauncher.exe" and os.path.dirname(entry.path) not in INSTALLED:
+            INSTALLED.append(os.path.dirname(entry.path))
+        elif name.endswith(".apworld") and not os.path.normcase(entry.path).startswith(own):
+            found.append(entry.path)
+    inside = tuple(os.path.normcase(os.path.normpath(p)) + os.sep for p in archipelagos() + INSTALLED)
+    return [path for path in found if not os.path.normcase(path).startswith(inside)]
 
 
 def settings_of(bizhawk):

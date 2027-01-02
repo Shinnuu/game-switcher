@@ -127,6 +127,41 @@ for line in played.stdout.splitlines():
     if line.startswith("FAIL"):
         print("     ", line)
 
+# ---- an installation in an unusual place, with its own games in it ------------------------
+stream = os.path.join(work, "Stream", "Stream", "Archipelago")
+os.makedirs(os.path.join(stream, "lib", "worlds"))
+os.makedirs(os.path.join(stream, "custom_worlds"))
+open(os.path.join(stream, "ArchipelagoLauncher.exe"), "wb").close()
+for number in range(80):                                                        # compiled, and tied to that version
+    with zipfile.ZipFile(os.path.join(stream, "lib", "worlds", "w%d.apworld" % number), "w") as z:
+        z.writestr("w%d/__init__.pyc" % number, b"compiled")
+        z.writestr("w%d/archipelago.json" % number, json.dumps({"game": "Game %d" % number, "maximum_ap_version": "0.6.7", "world_version": "1.0.0"}))
+world(os.path.join(worlds, "mmx6.apworld"), os.path.join(stream, "custom_worlds", "mmx6.apworld"), world_version="98.0.0")
+with open(os.path.join(work, "damaged.apworld"), "wb") as f:
+    f.write(b"PK not really")
+odd = run("""
+import glob, os, shutil, time, finder, multiworld as m
+began, games = time.time(), sorted(m.worlds()["games"])
+loose = finder.loose_apworlds([sys.argv[1]])
+theirs = [p for p in finder.apworlds() if "Stream" in p]
+by_hand, why = m.add_worlds(glob.glob(os.path.join(sys.argv[1], "**", "lib", "worlds", "*.apworld"), recursive=True))
+broken = m.add_worlds([sys.argv[2]])
+took = time.time() - began
+# stopped halfway: one world copied, the one it replaces put aside
+folder = os.path.join(m.AP, "custom_worlds")
+os.makedirs(m.ASIDE); shutil.move(os.path.join(folder, "mmx5.apworld"), m.ASIDE)
+shutil.copy(sys.argv[2], os.path.join(folder, "mmx5.apworld")); shutil.copy(sys.argv[2], os.path.join(folder, "half.apworld"))
+with open(os.path.join(m.ASIDE, "journal.json"), "w") as f: json.dump({"mmx5.apworld": "mmx5.apworld", "half.apworld": None}, f)
+shutil.copy(glob.glob(os.path.join(sys.argv[1], "**", "w1.apworld"), recursive=True)[0], folder)        # and one that 0.1.0 left behind
+put_aside = m.tidy()
+print("RESULT " + json.dumps(dict(loose=loose, theirs=len(theirs), by_hand=by_hand, why=len(why), first=why[0], broken=broken, took=took, aside=put_aside,
+      same=sorted(m.worlds()["games"]) == games, failed=m.worlds()["failed"])))
+""", os.path.join(work, "Stream"), os.path.join(work, "damaged.apworld"))
+check(odd and odd["loose"] == [] and odd["theirs"] == 1, "an Archipelago in an unusual place is found, and its built-in games are not offered")
+check(odd and odd["by_hand"] == [] and odd["why"] == 80 and odd["took"] < 20, "picking all of those by hand is refused at once, with the reason", odd and "%.1fs: %s" % (odd["took"], odd["first"]))
+check(odd and "damaged" in odd["broken"][1][0], "a damaged world is refused")
+check(odd and odd["same"] and not odd["failed"] and odd["aside"] == ["w1.apworld"], "an interrupted adding is undone, and old leftovers are put aside")
+
 # ---- Archipelago's own games ------------------------------------------------------------
 own = run("""
 import multiworld as m

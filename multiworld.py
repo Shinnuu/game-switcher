@@ -22,7 +22,7 @@ import finder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.path.join(HERE, "ap")
-SETTINGS, MULTIWORLDS = os.path.join(HERE, "settings.json"), os.path.join(HERE, "Multiworlds")
+SETTINGS, MULTIWORLDS, ASIDE = os.path.join(HERE, "settings.json"), os.path.join(HERE, "Multiworlds"), os.path.join(HERE, "adding-worlds")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 ARCHIPELAGO = "18c3b19cfa513717f3fc4e1583e5e2bc75e3c670"      # the commit ap/ is made from
 # The games that are part of Archipelago and can be played here, and where they are in it. None of them comes with this
@@ -322,14 +322,20 @@ def about_world(path):
     return None, "0"
 
 
-def runnable(path):
-    """Whether an .apworld looks like one for this, without running it: it uses one of the two clients."""
+def unusable(path):
+    """Why an .apworld is no use here, or nothing. Found out without running it, and quickly."""
+    name = os.path.basename(path)
     try:
         with zipfile.ZipFile(path) as z:
-            code = [z.read(name) for name in z.namelist() if name.endswith(".py")]
-            return not code or any(re.search(rb"^class \w+\(.*(SNIClient|BizHawkClient)\b", text, re.M) for text in code)
-    except (OSError, ValueError, zipfile.BadZipFile):
-        return False
+            names = z.namelist()
+            code = [z.read(n) for n in names if n.endswith(".py")]
+    except (OSError, ValueError, zipfile.BadZipFile, NotImplementedError, RuntimeError):
+        return "%s is damaged." % name
+    if not code and any(n.endswith(".pyc") for n in names):                     # how an installation packs Archipelago's own games
+        return "%s belongs to an installed Archipelago and only works there. Archipelago's own games are in the list of \"Choose games...\"." % name
+    if not any(re.search(rb"^class \w+\(.*(SNIClient|BizHawkClient)\b", text, re.M) for text in code):
+        return "%s has a client program of its own, so it cannot be frozen here. This works with games on Archipelago's BizHawk or SNES client." % (about_world(path)[0] or name)
+    return ""
 
 
 def number(text):
@@ -344,7 +350,7 @@ def other_worlds(paths):
     new, newer, seen = [], [], set()
     for path in sorted(paths, key=lambda p: number(about_world(p)[1]), reverse=True):                # the newest of several
         game, version = about_world(path)
-        if game is None or game in seen or not runnable(path):
+        if game is None or game in seen or unusable(path):
             continue
         seen.add(game)
         if game in added:
@@ -355,46 +361,69 @@ def other_worlds(paths):
     return new, newer
 
 
-def add_worlds(paths):
-    """Installs .apworlds. Returns (their games, [why one is no use here])."""
-    folder, before = os.path.join(AP, "custom_worlds"), worlds()
-    aside = tempfile.mkdtemp(prefix="switcher-worlds-")
-    here, put, why = {about_world(os.path.join(folder, f))[0]: f for f in os.listdir(folder)}, {}, []
+def tidy():
+    """Undoes an adding of worlds that was interrupted, and puts aside what can never be loaded. Returns the names of those."""
+    folder, journal = os.path.join(AP, "custom_worlds"), os.path.join(ASIDE, "journal.json")
+    if os.path.isdir(ASIDE):
+        try:
+            with open(journal, encoding="utf-8") as f:
+                for name, was in json.load(f).items():
+                    if os.path.exists(os.path.join(folder, name)):
+                        os.remove(os.path.join(folder, name))
+                    if was and os.path.exists(os.path.join(ASIDE, was)):
+                        shutil.move(os.path.join(ASIDE, was), os.path.join(folder, was))
+        except (OSError, ValueError):
+            pass
+        shutil.rmtree(ASIDE, ignore_errors=True)
+    bad = [name for name in os.listdir(folder) if name.endswith(".apworld") and unusable(os.path.join(folder, name))]
+    for name in bad:
+        os.makedirs(os.path.join(HERE, "unusable worlds"), exist_ok=True)
+        os.replace(os.path.join(folder, name), os.path.join(HERE, "unusable worlds", name))
+    return bad
 
-    def undo(path):
-        target, was = put.pop(path)
-        os.remove(target)
+
+def add_worlds(paths, say=lambda text: None):
+    """Installs .apworlds, all at once: Archipelago has to start to load them. Returns (their games, [why one is no use here])."""
+    tidy()
+    folder, before, put = os.path.join(AP, "custom_worlds"), worlds(), {}
+    why = [reason for reason in map(unusable, paths) if reason]
+    paths = [path for path in paths if not unusable(path)]
+    if not paths:
+        return [], why
+    say("Adding %d world%s ..." % (len(paths), "s" * (len(paths) > 1)))
+    here = {about_world(os.path.join(folder, f))[0]: f for f in os.listdir(folder)}
+    os.makedirs(ASIDE)
+    chosen = set()
+    for path in sorted(paths, key=lambda p: number(about_world(p)[1]), reverse=True):
+        name, game = os.path.basename(path), about_world(path)[0]
+        if name in put or game in chosen:                                       # two of one game: the newer
+            continue
+        chosen |= {game} - {None}
+        put[name] = here.get(game) or (name if os.path.exists(os.path.join(folder, name)) else None), path
+    with open(os.path.join(ASIDE, "journal.json"), "w", encoding="utf-8") as f:
+        json.dump({name: was for name, (was, _) in put.items()}, f)
+
+    def undo(name):
+        was, _ = put.pop(name)
+        os.remove(os.path.join(folder, name))
         if was:
-            shutil.move(os.path.join(aside, was), os.path.join(folder, was))
-    for path in paths:
-        target, was = os.path.join(folder, os.path.basename(path)), here.get(about_world(path)[0])
-        was = was or (os.path.basename(path) if os.path.exists(target) else None)
-        if was:
-            shutil.move(os.path.join(folder, was), os.path.join(aside, was))
-        shutil.copyfile(path, target)
-        put[path] = target, was
-    after = worlds()
-    failed = [name for name in after["failed"] if name not in before["failed"]]
-    if failed and len(put) > 1:                                                 # one by one, to keep the good ones
-        for path in list(put):
-            undo(path)
-        found = []
-        for path in paths:
-            games, problems = add_worlds([path])
-            found += games
-            why += problems
-        return found, why
-    for path in list(put):
-        game = about_world(path)[0]
-        others = [g for g in after["others"] if g not in before["others"]]
-        if failed:
-            why.append("%s could not be loaded." % os.path.basename(path))
-            undo(path)
-        elif (game in others) if game else len(put) == 1 and others:
-            why.append("%s has a client program of its own, so it cannot be frozen here. This works with games on Archipelago's BizHawk or SNES client." % (game or others[0]))
-            undo(path)
-    shutil.rmtree(aside, ignore_errors=True)
-    after = worlds()
+            shutil.move(os.path.join(ASIDE, was), os.path.join(folder, was))
+    try:
+        for name, (was, path) in put.items():
+            if was:
+                shutil.move(os.path.join(folder, was), os.path.join(ASIDE, was))
+            shutil.copyfile(path, os.path.join(folder, name))
+        after = worlds()
+        games = {name: about_world(os.path.join(folder, name))[0] for name in put}
+        for name, game in games.items():                                        # a failure is noted by the game's name or the file's
+            if {game, os.path.splitext(name)[0]} & (set(after["failed"]) - set(before["failed"])) or game and game not in after["games"]:
+                why.append("%s could not be loaded." % name)
+                undo(name)
+        after = worlds()
+    except BaseException:
+        tidy()                                                                  # one that stops all of Archipelago must not stay
+        raise
+    shutil.rmtree(ASIDE, ignore_errors=True)
     return [g for g in after["games"] if g not in before["games"] or after["games"][g]["version"] != before["games"][g]["version"]], why
 
 

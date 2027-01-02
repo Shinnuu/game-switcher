@@ -13,6 +13,7 @@ import queue
 import re
 import shutil
 import threading
+import time
 import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
@@ -29,6 +30,10 @@ LOOKING = "Looking for your games. This can take a minute ..."
 NO_BIOS = ("BizHawk has no PlayStation BIOS yet, and does not open PlayStation games without one.\n"
            "In BizHawk, open Config > Firmware and add it there.")
 QUIET_GROUPS = ("Item & Location Options",)     # the same for every game, and rarely wanted
+
+
+def brief(lines, most=4):
+    return lines if len(lines) <= most else lines[:most] + ["... and %d more like these." % (len(lines) - most)]
 
 
 # ---- between a YAML's values and what the form shows ------------------------
@@ -263,9 +268,14 @@ class Picker(tk.Toplevel):
             self.add(list(paths))
 
     def add(self, paths):
+        self.title("Adding worlds ...")
+        self.configure(cursor="watch")
+        self.update()
         new, why = multiworld.add_worlds(paths)
+        self.title("Choose games")
+        self.configure(cursor="")
         if why:
-            messagebox.showwarning("Game Switcher", "\n".join(why), parent=self)
+            messagebox.showwarning("Game Switcher", "\n\n".join(brief(why)), parent=self)
         self.setup.about = multiworld.worlds()["games"]
         self.new |= set(new)
         self._fill()
@@ -298,7 +308,7 @@ class Setup(tk.Tk):
         super().__init__()
         self.title("Game Switcher")
         self.known, self.chosen, self.events, self.busy = multiworld.load_settings(), None, queue.Queue(), False
-        self.about, self.rows, self.fresh = {}, {}, set()
+        self.about, self.rows, self.fresh, self.doing, self.since = {}, {}, set(), "", 0
         theme.apply(self)
         self.old = ttk.LabelFrame(self, text="Continue with")
         self.old.pack(fill="x", padx=14, pady=(12, 6))
@@ -327,7 +337,7 @@ class Setup(tk.Tk):
         self.status = ttk.Label(self, text="Looking at the installed games ...", padding=(14, 0, 14, 12), wraplength=900, justify="left", foreground=theme.SOFT)
         self.status.pack(fill="x")
         self._show_old()
-        self._work(multiworld.worlds, self._first)
+        self._work(lambda: (multiworld.tidy(), multiworld.worlds())[1], self._first)
         self._listen()
 
     def _first(self, worlds):
@@ -346,18 +356,23 @@ class Setup(tk.Tk):
         self._work(self._look, self._ask)
 
     def _say(self, text):
-        self.events.put(lambda: self.status.configure(text=text))
+        self.events.put(lambda: self._doing(text))
+
+    def _doing(self, text):
+        self.doing, self.since = text, time.time()
+        self.status["text"] = text
 
     def _look(self):
         """In the worker's thread: BizHawk and worlds."""
         if not os.path.isfile(os.path.join(self.known["bizhawk"], "EmuHawk.exe")):
             found = finder.bizhawks()
             self.known["bizhawk"] = found[0] if found else ""
+        lying = finder.loose_apworlds()                                         # first: it may come across Archipelago
         new, newer = multiworld.other_worlds(finder.apworlds())
-        games, why = multiworld.add_worlds(new) if new else ([], [])
+        games, why = multiworld.add_worlds(new, self._say) if new else ([], [])
         self.fresh = set(games)
-        loose, _ = multiworld.other_worlds(finder.loose_apworlds())
-        return [self._bizhawk_line(), *(["Added from your Archipelago: %s." % ", ".join(sorted(map(short, games)))] if games else []), *why], newer, loose
+        loose, _ = multiworld.other_worlds(lying)
+        return [self._bizhawk_line(), *(["Added from your Archipelago: %s." % ", ".join(sorted(map(short, games)))] if games else []), *brief(why)], newer, loose
 
     def _ask(self, result):
         """What to do with the worlds that were found."""
@@ -371,16 +386,16 @@ class Setup(tk.Tk):
                 "%s   (%s)" % (short(multiworld.about_world(path)[0]), os.path.dirname(path)) for path in loose[:12]) + ("\n..." if len(loose) > 12 else "") +
                 "\n\nAdd them? Worlds are programs, so only add them if you trust where they came from."):
             take += loose
-        self._say(LOOKING)
         self._work(lambda: self._look_for_games(lines, take), self._looked)
 
     def _look_for_games(self, lines=(), take=()):
         """In the worker's thread: the worlds that were agreed to, and the original games of all there are."""
         lines = list(lines)
         if take:
-            games, why = multiworld.add_worlds(list(take))
+            games, why = multiworld.add_worlds(list(take), self._say)
             self.fresh |= set(games)
-            lines += (["Added: %s." % ", ".join(sorted(map(short, games)))] if games else []) + why
+            lines += (["Added: %s." % ", ".join(sorted(map(short, games)))] if games else []) + brief(why)
+        self._say(LOOKING)
         known = multiworld.worlds()["games"]
         if not known:
             return [], lines + ["You have no Archipelago worlds yet. \"Choose games...\" has Archipelago's own, and adds the .apworld files you have."]
@@ -430,6 +445,8 @@ class Setup(tk.Tk):
     def _listen(self):
         while not self.events.empty():
             self.events.get()()
+        if self.busy and self.doing and time.time() - self.since >= 3:
+            self.status["text"] = "%s (%d seconds)" % (self.doing, time.time() - self.since)
         self.after(100, self._listen)
 
     def _failed(self, text):
@@ -437,7 +454,7 @@ class Setup(tk.Tk):
         messagebox.showerror("Game Switcher", text)
 
     def _ready(self, text):
-        self.busy = False
+        self.busy, self.doing = False, ""
         gc.enable()
         self.status["text"] = text
         self._enable()
@@ -535,7 +552,7 @@ class Setup(tk.Tk):
     def _find(self):
         folder = filedialog.askdirectory(title="Where are your original games?")
         if folder:
-            self.status["text"] = "Looking through the folder ..."
+            self._doing("Looking through the folder ...")
             self._work(lambda: multiworld.find_roms([folder], self.known)[0], self._found)
 
     def _choose(self, game):
@@ -543,7 +560,7 @@ class Setup(tk.Tk):
         if path:
             if path.lower().endswith(".cue"):
                 path = path[:-4] + ".bin"
-            self.status["text"] = "Checking the file ..."
+            self._doing("Checking the file ...")
 
             def check():
                 found, _ = multiworld.find_roms([path], self.known)
@@ -601,7 +618,7 @@ class Setup(tk.Tk):
             self.known["picked"] = picked
             multiworld.save_settings(self.known)
             name, picks = self.name.get(), [(game, self.known["yamls"].get(game)) for game in picked]
-            say = lambda text: self.events.put(lambda: self.status.configure(text=text))
+            say = self._say
             self._work(lambda: multiworld.create(name, picks, self.known, say), self._play)
 
 
